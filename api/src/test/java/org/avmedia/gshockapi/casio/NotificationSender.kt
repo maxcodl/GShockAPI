@@ -68,9 +68,18 @@ object NotificationSender {
     /** 2000 ms for the DW-H5600 family, 500 ms for other models. */
     @Volatile var spacingMs = LongProcess.NOTIFICATION_TEXTS.chunkGapMs ?: 2_000L
 
+    /** Maximum time to wait while a bulk transfer holds the link or the watch pauses notifications (0x3D). */
+    @Volatile var holdTimeoutMs = 60_000L
+
+    /** Poll interval while waiting for a bulk transfer or 0x3D resume before sending a notification text. */
+    @Volatile var holdPollMs = 50L
+
     /** True while a transfer holds the link; the default asks the transfers. */
     @Volatile var busy: () -> Boolean = {
-        org.avmedia.gshockapi.io.H5600HealthIO.isActive || org.avmedia.gshockapi.io.H5600WorkoutIO.isActive
+        org.avmedia.gshockapi.io.H5600HealthIO.isActive ||
+            org.avmedia.gshockapi.io.H5600WorkoutIO.isActive ||
+            org.avmedia.gshockapi.io.TideTransferIO.isActive ||
+            org.avmedia.gshockapi.io.MoveActivityLogIO.isActive
     }
 
     /** One write on the notification characteristic; true when its write result came. */
@@ -85,13 +94,18 @@ object NotificationSender {
     ): List<ByteArray> = if (size <= 0) emptyList() else buffer.toList().chunked(size).map { it.toByteArray() }
 
     /**
-     * Queues [buffer] (already inverted). Writes notification chunks directly.
+     * Queues [buffer] (already inverted). Holds back while a bulk transfer is active or while the watch has paused
+     * notification delivery via 0x3D, then writes the chunks cleanly.
      */
     fun send(buffer: ByteArray): Deferred<Outcome> =
         scope.async {
+            if (buffer.isEmpty()) {
+                ConnectionKeepAlive.log("notification text dropped: empty")
+                return@async Outcome.EMPTY
+            }
             val outcome =
                 mutex.withLock {
-                    if (!NotificationGate.allowed()) Outcome.HELD_TOO_LONG else writePieces(buffer)
+                    if (!waitUntilReady()) Outcome.HELD_TOO_LONG else writePieces(buffer)
                 }
             ConnectionKeepAlive.log(
                 when (outcome) {
@@ -103,6 +117,15 @@ object NotificationSender {
             )
             outcome
         }
+
+    private suspend fun waitUntilReady(): Boolean {
+        val deadline = System.currentTimeMillis() + holdTimeoutMs.coerceAtLeast(0L)
+        while (busy() || !NotificationGate.allowed()) {
+            if (System.currentTimeMillis() >= deadline) return false
+            delay(holdPollMs.coerceAtLeast(1L).milliseconds)
+        }
+        return true
+    }
 
     /** The text in chunks, [spacingMs] apart; a failed chunk drops the rest. */
     private suspend fun writePieces(buffer: ByteArray): Outcome {
