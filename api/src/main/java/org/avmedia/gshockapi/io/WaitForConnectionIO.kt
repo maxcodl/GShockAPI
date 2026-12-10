@@ -141,5 +141,6 @@ object WaitForConnectionIO {
         }
     }
 
-    private const val CONNECTION_TIMEOUT_MS = 20_000L
+    // Longer than the watch's 20-30 s advertising cycle, so a passive autoConnect is not cancelled right before the advert.
+    private const val CONNECTION_TIMEOUT_MS = 45_000L
 }
