@@ -5,6 +5,7 @@ import androidx.annotation.RequiresApi
 import org.avmedia.gshockapi.protocols.AnalogueProtocol
 import org.avmedia.gshockapi.protocols.H5600Protocol
 import org.avmedia.gshockapi.protocols.MipProtocol
+import org.avmedia.gshockapi.protocols.MoveProtocol
 import org.avmedia.gshockapi.protocols.OceanusProtocol
 import org.avmedia.gshockapi.protocols.StandardProtocol
 import org.avmedia.gshockapi.protocols.WatchProtocol
@@ -179,6 +180,9 @@ data object WatchInfo {
     val hasAppNotifications: Boolean
         @RequiresApi(Build.VERSION_CODES.O)
         get() = getState().info.hasAppNotifications
+    val hasTide: Boolean
+        @RequiresApi(Build.VERSION_CODES.O)
+        get() = getState().info.hasTide
 
     val protocol: WatchProtocol
         @RequiresApi(Build.VERSION_CODES.O)
@@ -195,10 +199,15 @@ data object WatchInfo {
         DW,
         GMW,
         GPR,
+        GPR_H1000,
+        GSR_H1000,
+        GBA_900,
         GST,
         MSG,
         GB001,
         GBD,
+        GBX_100,
+        GBD_200,
         GBD_800,
         MRG_B5000,
         GCW_B5000,
@@ -270,6 +279,7 @@ data object WatchInfo {
         val faceCount: Int = 0,
         // Shows phone notifications. A watch that does not may still list the notification characteristic.
         val hasAppNotifications: Boolean = true,
+        val hasTide: Boolean = false,
     )
 
     // =========================================================================
@@ -400,6 +410,47 @@ data object WatchInfo {
                 weekLanguageSupported = false,
             ),
             ModelInfo(
+                model = WatchModel.GPR_H1000,
+                hasAutoLight = true,
+                hasReminders = false,
+                weekLanguageSupported = false,
+                vibrate = true,
+                chimeInSettings = true,
+                findButtonUserDefined = true,
+                hasPowerSavingMode = false,
+                alwaysConnected = true,
+                hasBatteryLevel = true,
+                batteryLevelLowerLimit = 0,
+                batteryLevelUpperLimit = 6,
+                hasStepCounter = true,
+                protocol = H5600Protocol,
+            ),
+            ModelInfo(
+                model = WatchModel.GSR_H1000,
+                hasAutoLight = true,
+                hasReminders = false,
+                worldCities = false,
+                hasTemperature = false,
+                vibrate = true,
+                chimeInSettings = true,
+                findButtonUserDefined = true,
+                hasPowerSavingMode = false,
+                hasBatteryLevel = true,
+                batteryLevelLowerLimit = 0,
+                batteryLevelUpperLimit = 6,
+                hasStepCounter = true,
+                protocol = MoveProtocol,
+            ),
+            ModelInfo(
+                model = WatchModel.GBA_900,
+                hasAutoLight = false,
+                hasReminders = true,
+                weekLanguageSupported = false,
+                hasStepCounter = true,
+                hasAppNotifications = false,
+                protocol = MoveProtocol,
+            ),
+            ModelInfo(
                 model = WatchModel.DW_H5600,
                 alarmCount = 4,
                 hasAutoLight = true, hasReminders = false,
@@ -423,6 +474,41 @@ data object WatchInfo {
                 hasReminders = false,
                 worldCities = false,
                 hasTemperature = false,
+                vibrate = true,
+                chimeInSettings = true,
+                findButtonUserDefined = true,
+                hasDoNotDisturb = true,
+                hasStepCounter = true,
+                protocol = MoveProtocol,
+            ),
+            ModelInfo(
+                model = WatchModel.GBX_100,
+                hasAutoLight = true,
+                hasReminders = false,
+                worldCities = false,
+                hasTemperature = false,
+                vibrate = true,
+                chimeInSettings = true,
+                findButtonUserDefined = true,
+                hasDoNotDisturb = true,
+                hasStepCounter = true,
+                hasTide = true,
+                protocol = MoveProtocol,
+            ),
+            ModelInfo(
+                model = WatchModel.GBD_200,
+                hasAutoLight = true,
+                hasReminders = false,
+                worldCities = false,
+                hasTemperature = false,
+                vibrate = true,
+                chimeInSettings = true,
+                findButtonUserDefined = true,
+                hasDoNotDisturb = true,
+                hasStepCounter = true,
+                // Raw battery byte is a step 0..6 (a new watch reported 6), not the 9..19 of the other GBD watches.
+                hasBatteryLevel = true, batteryLevelLowerLimit = 0, batteryLevelUpperLimit = 6,
+                protocol = MoveProtocol,
             ),
             ModelInfo(
                 model = WatchModel.GBD_800,
@@ -520,11 +606,11 @@ data object WatchInfo {
             // Module 3481: GBD-100
             put("GBD-100", WatchModel.GBD)
             // Module 3482: GBX-100
-            put("GBX-100", WatchModel.GBD)
+            put("GBX-100", WatchModel.GBX_100)
             // Module 3491: GSR-H1000
-            put("GSR-H1000", WatchModel.GENERIC)
+            put("GSR-H1000", WatchModel.GSR_H1000)
             // Module 3506: GBD-200
-            put("GBD-200", WatchModel.GBD)
+            put("GBD-200", WatchModel.GBD_200)
             // Module 3509: DW-B5600
             put("DW-B5600", WatchModel.DW_B5600)
             // Module 3515: GBD-H2000, DW-GH5600
@@ -544,7 +630,7 @@ data object WatchInfo {
             // Module 3520: GD-B500
             put("GD-B500", WatchModel.GENERIC)
             // Module 3554: GPR-H1000
-            put("GPR-H1000", WatchModel.GPR)
+            put("GPR-H1000", WatchModel.GPR_H1000)
             // Module 3565: ABL-100WE
             put("ABL-100", WatchModel.ABL_100)
             put("ABL-100WE", WatchModel.ABL_100)
@@ -591,7 +677,7 @@ data object WatchInfo {
             put("MTG-B2000", WatchModel.GENERIC)
             put("MRG-BF1000", WatchModel.GENERIC)
             // Module 5641: GBA-900
-            put("GBA-900", WatchModel.GA)
+            put("GBA-900", WatchModel.GBA_900)
             // Module 5657: GST-B400
             put("GST-B400", WatchModel.GST)
             // Module 5672: MTG-B3000
@@ -606,7 +692,7 @@ data object WatchInfo {
             put("GA-B010", WatchModel.GA)
             // Module 5737: GBA-950
             // Module 5725: GBA-950
-            put("GBA-950", WatchModel.GA)
+            put("GBA-950", WatchModel.GBA_900)
             // Module 5744: GG-B100X
             put("GG-B100X", WatchModel.GENERIC)
             // Module 5748: GST-B1000, EQB-1300
@@ -747,7 +833,27 @@ data object WatchInfo {
     @RequiresApi(Build.VERSION_CODES.O)
     internal fun infoFor(name: String): ModelInfo {
         val model = resolveModel(name)
-        return resolveModelInfo(model).copy(alwaysConnected = isAlwaysConnectedFor(name, model))
+        val base = resolveModelInfo(model)
+        return base.copy(
+            alwaysConnected = isAlwaysConnectedFor(name, model),
+            hasTide = hasTideFor(name, base),
+        )
+    }
+
+    /** True when [name] supports the tide graph and tide settings (0x2E). */
+    @RequiresApi(Build.VERSION_CODES.O)
+    fun hasTideFor(
+        name: String,
+        base: ModelInfo = resolveModelInfo(resolveModel(name)),
+    ): Boolean = base.hasTide || modelNameOf(name).equals("GBX-H5600", ignoreCase = true)
+
+    private val moveFamilyNames =
+        setOf("GBD-H1000", "GBD-100", "GBX-100", "GSR-H1000", "GBD-200", "GBD-H2000", "GBD-300", "GDG-B100", "GPR-H1000", "GBA-900", "GBA-950")
+
+    /** True when [watchName] belongs to the G-SQUAD / Move protocol family (including DW-H5600 models). */
+    fun isMoveFamily(watchName: String): Boolean {
+        val m = modelNameOf(watchName).uppercase()
+        return m in moveFamilyNames || m in h5600FamilyNames
     }
 
     /** Models whose face count differs from their WatchModel block (same protocol, more faces). */
@@ -799,7 +905,12 @@ data object WatchInfo {
     private fun buildState(name: String): State {
         val shortName = deriveShortName(name)
         val model = resolveModel(name)
-        val info = resolveModelInfo(model).copy(alwaysConnected = isAlwaysConnectedFor(name, model))
+        val base = resolveModelInfo(model)
+        val info =
+            base.copy(
+                alwaysConnected = isAlwaysConnectedFor(name, model),
+                hasTide = hasTideFor(name, base),
+            )
         return State(name = name, shortName = shortName, model = model, info = info)
     }
 

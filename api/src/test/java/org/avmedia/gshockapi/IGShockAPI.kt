@@ -289,6 +289,13 @@ interface IGShockAPI {
     fun setSettings(settings: Settings)
 
     /**
+     * Updates only the hourly-chime setting, preserving other watch settings.
+     */
+    suspend fun setHourlyChime(enabled: Boolean) {
+        setSettings(getSettings().copy(hourlyChime = enabled))
+    }
+
+    /**
      * Disconnects from the current watch.
      */
     fun disconnect()
@@ -475,4 +482,8 @@ interface IGShockAPI {
     )
 
     fun isConnectedTo(address: String): Boolean
+
+    /** Reads pending Move/G-SQUAD activity and GPS log headers/payloads over DRSP + Convoy. */
+    @RequiresApi(Build.VERSION_CODES.O)
+    suspend fun getMoveActivityLogs(): List<org.avmedia.gshockapi.io.MoveActivityLogCodec.ActivityRecord> = emptyList()
 }

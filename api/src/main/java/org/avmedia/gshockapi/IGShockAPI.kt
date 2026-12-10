@@ -482,4 +482,8 @@ interface IGShockAPI {
     )
 
     fun isConnectedTo(address: String): Boolean
+
+    /** Reads pending Move/G-SQUAD activity and GPS log headers/payloads over DRSP + Convoy. */
+    @RequiresApi(Build.VERSION_CODES.O)
+    suspend fun getMoveActivityLogs(): List<org.avmedia.gshockapi.io.MoveActivityLogCodec.ActivityRecord> = emptyList()
 }

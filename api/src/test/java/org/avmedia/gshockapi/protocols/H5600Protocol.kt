@@ -14,6 +14,57 @@ import org.avmedia.gshockapi.io.TideTransferIO
 import org.avmedia.gshockapi.model.StepCounterData
 
 /**
+ * Shared All-Features, keep-alive, connection setup, notification gate, and raw setting routing
+ * used by both [H5600Protocol] and [MoveProtocol].
+ */
+@RequiresApi(Build.VERSION_CODES.O)
+internal object AllFeaturesRouting {
+    val UNSOLICITED_ALWAYS: Set<Int> = setOf(ConnectionKeepAlive.CHECK, ConnectionKeepAlive.SETUP, 0x39, 0x3D)
+
+    fun wrapHandlers(
+        baseHandlers: Map<Int, (String) -> Unit>,
+        extraHandlers: Map<Int, (String) -> Unit>,
+    ): Map<Int, (String) -> Unit> {
+        val merged = baseHandlers + extraHandlers
+        val kind = merged[CasioConstants.CHARACTERISTICS.CASIO_BLE_FEATURES.code]
+        val ble = merged[CasioConstants.CHARACTERISTICS.CASIO_SETTING_FOR_BLE.code]
+        val condition = merged[CasioConstants.CHARACTERISTICS.CASIO_WATCH_CONDITION.code]
+        val name = merged[CasioConstants.CHARACTERISTICS.CASIO_WATCH_NAME.code]
+        return merged +
+            mapOf<Int, (String) -> Unit>(
+                CasioConstants.CHARACTERISTICS.CASIO_WATCH_CONDITION.code to { d ->
+                    condition?.invoke(d)
+                    ConnectionSetup.on28(d)
+                    NotificationGate.onCondition(d)
+                },
+                CasioConstants.CHARACTERISTICS.CASIO_CURRENT_TIME_MANAGER.code to ConnectionSetup::on39,
+                CasioConstants.CHARACTERISTICS.CASIO_WATCH_NAME.code to { d ->
+                    name?.invoke(d)
+                    ConnectionSetup.on23(d)
+                },
+                CasioConstants.CHARACTERISTICS.CASIO_BLE_FEATURES.code to { d ->
+                    kind?.invoke(d)
+                    ConnectionSetup.onKind(d)
+                },
+                CasioConstants.CHARACTERISTICS.CASIO_SETTING_FOR_BLE.code to { d ->
+                    ble?.invoke(d)
+                    ConnectionSetup.onBle(d)
+                },
+            )
+    }
+
+    fun commonFeatureHandlers(): Map<Int, (String) -> Unit> =
+        mapOf(
+            0x20 to RawSettingIO::onReceived,
+            ConnectionKeepAlive.CHECK to ConnectionKeepAlive::onCheck,
+            ConnectionKeepAlive.SETUP to ConnectionKeepAlive::onSetup,
+            0x3D to NotificationGate::onManager,
+            0x3A to ConnectionSetup::on3a,
+            0x3B to ConnectionSetup::on3b,
+        )
+}
+
+/**
  * Protocol for the DW-H5600 (module 3516 family).
  *
  * Steps and the other LifeLog data come from the LifeLog transfer. All other features use the
@@ -26,7 +77,7 @@ object H5600Protocol : StandardProtocol() {
      * Codes the watch sends on its own and that are handled at any time, also in the middle of a transfer: the connection check `49`,
      * the setup notice `47`, the time manager `39` and the notification manager `3D`.
      */
-    val UNSOLICITED_ALWAYS: Set<Int> = setOf(ConnectionKeepAlive.CHECK, ConnectionKeepAlive.SETUP, 0x39, 0x3D)
+    val UNSOLICITED_ALWAYS: Set<Int> = AllFeaturesRouting.UNSOLICITED_ALWAYS
 
     override fun extractKey(data: String): Int? {
         // The watch's own connection check and setup notices are answered even in the middle of a transfer.
@@ -48,21 +99,14 @@ object H5600Protocol : StandardProtocol() {
 
     override val dataReceivedHandlers: Map<Int, (String) -> Unit>
         get() =
-            withSetup(
-                super.dataReceivedHandlers -
-                    CasioConstants.CHARACTERISTICS.CASIO_ACTIVITY_RECORD.code +
+            AllFeaturesRouting.wrapHandlers(
+                super.dataReceivedHandlers - CasioConstants.CHARACTERISTICS.CASIO_ACTIVITY_RECORD.code,
+                AllFeaturesRouting.commonFeatureHandlers() +
                     mapOf(
                         // The basic settings (0x13) are read through RawSettingIO, which takes the answer to its own request; an
                         // unsolicited one must not complete SettingsIO's request with half the fields.
                         CasioConstants.CHARACTERISTICS.CASIO_SETTING_FOR_BASIC.code to RawSettingIO::onReceived,
-                        0x20 to RawSettingIO::onReceived,
-                        ConnectionKeepAlive.CHECK to ConnectionKeepAlive::onCheck,
-                        ConnectionKeepAlive.SETUP to ConnectionKeepAlive::onSetup,
-                        0x3D to NotificationGate::onManager,
-                        0x3A to ConnectionSetup::on3a,
-                        0x3B to ConnectionSetup::on3b,
-                        H5600Channel.DRSP.key to {
-                                d: String ->
+                        H5600Channel.DRSP.key to { d: String ->
                             if (TideTransferIO.isActive) {
                                 TideTransferIO.onDrsp(d)
                             } else if (H5600WorkoutIO.isActive) {
@@ -71,8 +115,7 @@ object H5600Protocol : StandardProtocol() {
                                 H5600HealthIO.onDrsp(d)
                             }
                         },
-                        H5600Channel.CONVOY.key to {
-                                d: String ->
+                        H5600Channel.CONVOY.key to { d: String ->
                             if (TideTransferIO.isActive) {
                                 TideTransferIO.onConvoy(d)
                             } else if (H5600WorkoutIO.isActive) {
@@ -84,34 +127,4 @@ object H5600Protocol : StandardProtocol() {
                         H5600Channel.STATUS.key to H5600HealthIO::onStatus,
                     ),
             )
-
-    /** The library's own handlers for 0x10 and 0x11 still run; the connection setup watches the same frames. */
-    private fun withSetup(handlers: Map<Int, (String) -> Unit>): Map<Int, (String) -> Unit> {
-        val kind = handlers[CasioConstants.CHARACTERISTICS.CASIO_BLE_FEATURES.code]
-        val ble = handlers[CasioConstants.CHARACTERISTICS.CASIO_SETTING_FOR_BLE.code]
-        val condition = handlers[CasioConstants.CHARACTERISTICS.CASIO_WATCH_CONDITION.code]
-        val name = handlers[CasioConstants.CHARACTERISTICS.CASIO_WATCH_NAME.code]
-        return handlers +
-            mapOf<Int, (String) -> Unit>(
-                CasioConstants.CHARACTERISTICS.CASIO_WATCH_CONDITION.code to {
-                        d ->
-                    condition?.invoke(d)
-                    ConnectionSetup.on28(d)
-                    NotificationGate.onCondition(d)
-                },
-                CasioConstants.CHARACTERISTICS.CASIO_CURRENT_TIME_MANAGER.code to ConnectionSetup::on39,
-                CasioConstants.CHARACTERISTICS.CASIO_WATCH_NAME.code to { d ->
-                    name?.invoke(d)
-                    ConnectionSetup.on23(d)
-                },
-                CasioConstants.CHARACTERISTICS.CASIO_BLE_FEATURES.code to { d ->
-                    kind?.invoke(d)
-                    ConnectionSetup.onKind(d)
-                },
-                CasioConstants.CHARACTERISTICS.CASIO_SETTING_FOR_BLE.code to { d ->
-                    ble?.invoke(d)
-                    ConnectionSetup.onBle(d)
-                },
-            )
-    }
 }
