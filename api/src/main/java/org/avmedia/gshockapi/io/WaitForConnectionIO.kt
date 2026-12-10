@@ -141,6 +141,6 @@ object WaitForConnectionIO {
         }
     }
 
-    // Longer than the watch's 20-30 s advertising cycle, so a passive autoConnect is not cancelled right before the advert.
-    private const val CONNECTION_TIMEOUT_MS = 45_000L
+    // Covers Nordic BleManager's 30 s direct-connect phase plus a full 20-30 s passive autoConnect advert cycle.
+    private const val CONNECTION_TIMEOUT_MS = 75_000L
 }
