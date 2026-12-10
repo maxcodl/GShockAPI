@@ -1,0 +1,208 @@
+package org.avmedia.gshockapi.io
+
+import kotlin.math.roundToInt
+
+/**
+ * Pure codecs for Move / G-SQUAD BLE alerts (`0x11`), run-mode assisted GPS location (`0x48`), and
+ * synchronous buzzer stop (`0x4C`).
+ *
+ * Frame layout always starts with the command byte at index `0`, so value byte `bArr[i]` corresponds
+ * to frame index `i + 1`.
+ */
+object MoveSettingCodecs {
+    const val BLE_CODE: Int = 0x11
+    const val RUN_LOCATION_CODE: Int = 0x48
+    const val SYNCHRONOUS_BUZZER_CODE: Int = 0x4C
+    private const val BLE_MIN_VALUE_INDEX: Int = 9
+
+    data class BleAlertFlags(
+        val call: Int,
+        val mail: Int,
+        val sns: Int,
+        val vibration: Int,
+    )
+
+    data class BleConnectionSettings(
+        val autoReconnectEnabled: Boolean,
+        val reconnectHour: Int,
+        val reconnectMinute: Int,
+        val connectingPeriod: Int,
+        val highPerformanceMode: Boolean,
+    )
+
+    private const val BLE_CONN_MIN_VALUE_INDEX: Int = 13
+
+    /**
+     * Parses classic/Move `0x11` alert flags from a full frame (byte 0 = `0x11`, value len >= 10).
+     */
+    fun parseBleAlertFlags(frame: ByteArray): BleAlertFlags? {
+        if (!Frame.hasIndex(frame, BLE_CODE, BLE_MIN_VALUE_INDEX)) return null
+        val b0 = Frame.u8(frame, 0) ?: return null
+        val b2 = Frame.u8(frame, 2) ?: return null
+        val b3 = Frame.u8(frame, 3) ?: return null
+        return BleAlertFlags(
+            call = ((b0 ushr 6) and 0x03),
+            mail = ((b0 ushr 2) and 0x03),
+            sns = ((b2 ushr 4) and 0x03),
+            vibration = (b3 and 0x0F),
+        )
+    }
+
+    /** Parses `0x11` auto-reconnect schedule, connecting period, and high-performance interval fields. */
+    fun parseBleConnectionSettings(frame: ByteArray): BleConnectionSettings? {
+        if (!Frame.hasIndex(frame, BLE_CODE, BLE_CONN_MIN_VALUE_INDEX)) return null
+        val b5 = Frame.u8(frame, 5) ?: return null
+        val b6 = Frame.u8(frame, 6) ?: return null
+        val b7 = Frame.u8(frame, 7) ?: return null
+        val b8 = Frame.u8(frame, 8) ?: return null
+        val b11 = Frame.u8(frame, 11) ?: return null
+        val b12 = Frame.u8(frame, 12) ?: return null
+        val b13 = Frame.u8(frame, 13) ?: return null
+        val intervalMs = (((b5 and 0xFF) or ((b6 and 0xFF) shl 8)) * 1.25f).roundToInt()
+        val latency = ((b8 and 0xFF) shl 8) or (b7 and 0xFF)
+        return BleConnectionSettings(
+            autoReconnectEnabled = (b11 and 0x80) == 0,
+            reconnectHour = (b11 and 0x7F).coerceIn(0, 23),
+            reconnectMinute = b12.coerceIn(0, 59),
+            connectingPeriod = b13 and 0xFF,
+            highPerformanceMode = (intervalMs == 300 && latency == 1),
+        )
+    }
+
+    fun withBleAutoReconnectEnabled(
+        frame: ByteArray,
+        enabled: Boolean,
+    ): ByteArray? {
+        if (!Frame.hasIndex(frame, BLE_CODE, 11)) return null
+        val b11 = Frame.u8(frame, 11) ?: return null
+        val next = if (enabled) (b11 and 0x7F) else (b11 or 0x80)
+        return Frame.withBytes(frame, mapOf(11 to next))
+    }
+
+    fun withBleAutoReconnectTime(
+        frame: ByteArray,
+        hour: Int,
+        minute: Int,
+    ): ByteArray? {
+        if (!Frame.hasIndex(frame, BLE_CODE, 12) || hour !in 0..23 || minute !in 0..59) return null
+        val b11 = Frame.u8(frame, 11) ?: return null
+        val nextHour = (b11 and 0x80) or (hour and 0x7F)
+        return Frame.withBytes(frame, mapOf(11 to nextHour, 12 to (minute and 0xFF)))
+    }
+
+    fun withBleConnectingPeriod(
+        frame: ByteArray,
+        period: Int,
+    ): ByteArray? {
+        if (!Frame.hasIndex(frame, BLE_CODE, 13) || period !in 0..255) return null
+        return Frame.withBytes(frame, mapOf(13 to period))
+    }
+
+    fun withBleHighPerformanceMode(
+        frame: ByteArray,
+        highPerformance: Boolean,
+    ): ByteArray? {
+        if (!Frame.hasIndex(frame, BLE_CODE, 8)) return null
+        val ticks = (300f / 1.25f).roundToInt()
+        val latency = if (highPerformance) 1 else 4
+        return Frame.withBytes(
+            frame,
+            mapOf(
+                5 to (ticks and 0xFF),
+                6 to ((ticks ushr 8) and 0xFF),
+                7 to latency,
+                8 to 0,
+            ),
+        )
+    }
+
+    /** Updates incoming call alert level (`0..3`) in a `0x11` frame. */
+    fun withBleCallAlert(
+        frame: ByteArray,
+        level: Int,
+    ): ByteArray? {
+        if (!Frame.hasIndex(frame, BLE_CODE, BLE_MIN_VALUE_INDEX) || level !in 0..3) return null
+        val b0 = Frame.u8(frame, 0) ?: return null
+        val next = (b0 and 0x3F) or ((level and 0x03) shl 6)
+        return Frame.withBytes(frame, mapOf(0 to next))
+    }
+
+    /** Updates mail alert level (`0..3`) in a `0x11` frame. */
+    fun withBleMailAlert(
+        frame: ByteArray,
+        level: Int,
+    ): ByteArray? {
+        if (!Frame.hasIndex(frame, BLE_CODE, BLE_MIN_VALUE_INDEX) || level !in 0..3) return null
+        val b0 = Frame.u8(frame, 0) ?: return null
+        val next = (b0 and 0xF3) or ((level and 0x03) shl 2)
+        return Frame.withBytes(frame, mapOf(0 to next))
+    }
+
+    /** Updates SNS alert level (`0..3`) in a `0x11` frame. */
+    fun withBleSnsAlert(
+        frame: ByteArray,
+        level: Int,
+    ): ByteArray? {
+        if (!Frame.hasIndex(frame, BLE_CODE, BLE_MIN_VALUE_INDEX) || level !in 0..3) return null
+        val b2 = Frame.u8(frame, 2) ?: return null
+        val next = (b2 and 0xCF) or ((level and 0x03) shl 4)
+        return Frame.withBytes(frame, mapOf(2 to next))
+    }
+
+    /** Updates BLE alert vibration (`0..15`) in a `0x11` frame. */
+    fun withBleAlertVibration(
+        frame: ByteArray,
+        value: Int,
+    ): ByteArray? {
+        if (!Frame.hasIndex(frame, BLE_CODE, BLE_MIN_VALUE_INDEX) || value !in 0..15) return null
+        val b3 = Frame.u8(frame, 3) ?: return null
+        val next = (b3 and 0xF0) or (value and 0x0F)
+        return Frame.withBytes(frame, mapOf(3 to next))
+    }
+
+    /** Encodes a `0x48` LocationServiceForRunMode packet (`command`, 16-bit parameter [value]). */
+    fun encodeRunModeLocation(
+        command: Int,
+        value: Int,
+    ): ByteArray =
+        byteArrayOf(
+            RUN_LOCATION_CODE.toByte(),
+            command.toByte(),
+            0x00,
+            0xC8.toByte(),
+            0x00,
+            20,
+            10,
+            (value and 0xFF).toByte(),
+            ((value ushr 8) and 0xFF).toByte(),
+            0x4C,
+            1,
+            0x40,
+            1,
+            1,
+            0,
+            0xDC.toByte(),
+            5,
+        )
+
+    /** Encodes `0x4C` SynchronousBuzzer start command `[0x4C, 0x00, type]`. */
+    fun encodeSynchronousBuzzerStart(type: Int): ByteArray =
+        byteArrayOf(SYNCHRONOUS_BUZZER_CODE.toByte(), 0x00, type.toByte())
+
+    /** Encodes `0x4C` SynchronousBuzzer stop command `[0x4C, 0x02, type]`. */
+    fun encodeSynchronousBuzzerStop(type: Int): ByteArray =
+        byteArrayOf(SYNCHRONOUS_BUZZER_CODE.toByte(), 0x02, type.toByte())
+
+    /** Extracts buzzer type byte from a full `0x4C` frame (frame index `2`, value index `1`). */
+    fun parseSynchronousBuzzerType(frame: ByteArray): Int? {
+        if (!Frame.hasIndex(frame, SYNCHRONOUS_BUZZER_CODE, 1)) return null
+        return Frame.u8(frame, 1)
+    }
+
+    val BLE_FLAG_BYTE_1: Set<Int> = setOf(1)
+    val BLE_FLAG_BYTE_3: Set<Int> = setOf(3)
+    val BLE_FLAG_BYTE_4: Set<Int> = setOf(4)
+    val BLE_PERF_BYTES: Set<Int> = setOf(6, 7, 8, 9)
+    val BLE_RECONNECT_BYTES: Set<Int> = setOf(12, 13)
+    val BLE_CONNECT_PERIOD_BYTES: Set<Int> = setOf(14)
+}

@@ -11,6 +11,7 @@ import androidx.annotation.RequiresApi
 import org.avmedia.gshockapi.io.AlarmsIO
 import org.avmedia.gshockapi.io.EventsIO
 import org.avmedia.gshockapi.io.ExerciseIO
+import org.avmedia.gshockapi.io.HandSetIO
 import org.avmedia.gshockapi.io.RawSettingIO
 import org.avmedia.gshockapi.io.SettingsIO
 import org.avmedia.gshockapi.io.TimeAdjustmentIO
@@ -45,6 +46,7 @@ object MessageDispatcher {
             "GET_TIMER" to { TimerIO.sendToWatch(it) },
             "SET_TIMER" to { TimerIO.sendToWatchSet(it) },
             "SET_TIME" to { TimeIO.sendToWatchSet(it) },
+            "RESET_HAND" to { HandSetIO.sendToWatch(it) },
         )
 
     // =========================================================================
