@@ -231,7 +231,17 @@ private class GShockManagerImpl(
         scope.cancel()
         cancelQueue()
 
-        close()
+        // Tell the watch first, then close. Closing the GATT before the disconnect leaves the watch holding the link:
+        // it keeps showing "connected", does not advertise, and the phone cannot reconnect until the watch times out.
+        if (isConnected) {
+            val closeOnce = java.util.concurrent.atomic.AtomicBoolean(false)
+            val closeNow = { if (closeOnce.compareAndSet(false, true)) close() }
+            disconnect().done { closeNow() }.fail { _, _ -> closeNow() }.enqueue()
+            // If neither callback arrives, close anyway.
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ closeNow() }, DISCONNECT_WAIT_MS)
+        } else {
+            close()
+        }
 
         readCharacteristicHolder = null
         writeCharacteristicHolder = null
@@ -242,10 +252,11 @@ private class GShockManagerImpl(
         writeCharacteristicHolderConvoy = null
         characteristicUUIDs.clear()
         org.avmedia.gshockapi.casio.NotificationSubscriptions.clear()
+    }
 
-        if (isReady) {
-            disconnect().enqueue()
-        }
+    private companion object {
+        /** How long to wait for the watch to acknowledge the disconnect before closing the GATT anyway. */
+        const val DISCONNECT_WAIT_MS = 2_000L
     }
 
     override fun setDataCallback(dataCallback: IDataReceived?) {
