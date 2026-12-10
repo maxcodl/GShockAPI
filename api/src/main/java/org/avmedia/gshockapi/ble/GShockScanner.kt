@@ -181,7 +181,9 @@ object GShockScanner {
     }
 
     // ── timing constants — single source of truth ─────────────────────────────
-    private const val SCAN_DURATION_MS = 5_000L
-    private const val SCAN_INTERVAL_MS = 3_000L
+    // 8 s windows: at most 4 scan starts per 30 s, under Android's limit of 5 (more are silently throttled).
+    private const val SCAN_DURATION_MS = 8_000L
+    // 0: no pause between windows, so no watch advert falls into a gap (the watch advertises only every 20-30 s).
+    private const val SCAN_INTERVAL_MS = 0L
     private const val BLUETOOTH_RETRY_DELAY_MS = 10_000L
 }
