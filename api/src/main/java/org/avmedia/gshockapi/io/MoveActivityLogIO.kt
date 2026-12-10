@@ -49,6 +49,62 @@ object MoveActivityLogIO {
 
     fun channelOf(hex: String): H5600Channel = H5600WorkoutIO.channelOf(hex)
 
+    @Volatile private var stepWait: CompletableDeferred<ByteArray?>? = null
+
+    /**
+     * Reads today's step count from a GBD-200 style Move watch. The watch answers a `00 11 00 00 00` request
+     * with one Convoy notification, every byte XOR 0xFF: length(2) year month day hour minute steps(4, LE).
+     * Verified against a GBD-200 whose display showed 571 steps. Returns unavailable() on a timeout.
+     */
+    suspend fun requestStepCount(): org.avmedia.gshockapi.model.StepCounterData =
+        transferMutex.withLock {
+            WatchExchange.awaitNoSettingsExchange()
+            WatchExchange.awaitSettledAfterTransfer()
+            WatchExchange.mutex.withLock {
+                val wait = CompletableDeferred<ByteArray?>()
+                stepWait = wait
+                isActive = true
+                try {
+                    IO.writeCmd(GetSetMode.DATA_REQUEST, byteArrayOf(DRSP_START, 0x11, 0x00, 0x00, 0x00))
+                    val raw = withTimeoutOrNull(10_000L) { wait.await() }
+                    if (raw == null) {
+                        Timber.w("MoveStepCount: timed out")
+                        return@withLock org.avmedia.gshockapi.model.StepCounterData.unavailable()
+                    }
+                    IO.writeCmd(GetSetMode.DATA_REQUEST, byteArrayOf(DRSP_END_TRANSACTION, 0x11, 0x00, 0x00, 0x00))
+                    parseStepCount(raw) ?: org.avmedia.gshockapi.model.StepCounterData.unavailable()
+                } finally {
+                    stepWait = null
+                    isActive = false
+                    WatchExchange.onTransferEnded()
+                }
+            }
+        }
+
+    internal fun parseStepCount(rawXor: ByteArray): org.avmedia.gshockapi.model.StepCounterData? {
+        if (rawXor.size < 11) return null
+        val d = IntArray(rawXor.size) { rawXor[it].toInt().inv() and 0xFF }
+        val steps = d[7] or (d[8] shl 8) or (d[9] shl 16) or (d[10] shl 24)
+        val timestamp =
+            try {
+                java.time.LocalDateTime.of(2000 + d[2], d[3], d[4], d[5], d[6])
+            } catch (e: Exception) {
+                null
+            }
+        // 0xFFFFFFFE means "no data yet".
+        val today = if (steps == -2) 0 else steps
+        val kcalRaw = d[11] or (d[12] shl 8)
+        val kcal = if (kcalRaw >= 0xFFFE) null else kcalRaw
+        Timber.i("MoveStepCount: $today steps, $kcal kcal at $timestamp")
+        return org.avmedia.gshockapi.model.StepCounterData(
+            timestamp = timestamp,
+            hourlySteps = emptyList(),
+            dailyHistory = emptyList(),
+            currentDaySteps = today,
+            watchKcal = kcal,
+        )
+    }
+
     /** Reads pending activity/GPS log summaries from a connected Move watch. Returns empty list when unsupported/none. */
     suspend fun requestPending(): List<MoveActivityLogCodec.ActivityRecord> =
         transferMutex.withLock {
@@ -208,6 +264,10 @@ object MoveActivityLogIO {
     }
 
     fun onConvoy(hex: String) {
+        stepWait?.let {
+            it.complete(Utils.byteArrayOfIntArray(Utils.toIntArray(hex).toIntArray()))
+            return
+        }
         val transfer = synchronized(lock) { current } ?: return
         val bytes = Utils.byteArrayOfIntArray(Utils.toIntArray(hex).toIntArray())
         if (bytes.isEmpty()) return

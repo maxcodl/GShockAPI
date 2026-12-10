@@ -47,6 +47,8 @@ data class StepCounterData(
     val warnings: List<String> = emptyList(),
     // DW-H5600 health data (energy, heart rate, goal). Null for ABL-100 and other watches.
     val h5600: H5600HealthData? = null,
+    /** Today's energy in kcal as counted by the watch itself (GBD-200 style Move watches). Null if not sent. */
+    val watchKcal: Int? = null,
 ) {
     companion object {
         fun unavailable() =

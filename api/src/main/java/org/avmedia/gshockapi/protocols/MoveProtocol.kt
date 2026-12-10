@@ -2,6 +2,7 @@ package org.avmedia.gshockapi.protocols
 
 import android.os.Build
 import androidx.annotation.RequiresApi
+import org.avmedia.gshockapi.WatchInfo
 import org.avmedia.gshockapi.io.H5600Channel
 import org.avmedia.gshockapi.io.MoveActivityLogIO
 import org.avmedia.gshockapi.io.TideTransferIO
@@ -25,6 +26,11 @@ object MoveProtocol : StandardProtocol() {
         }
         return first
     }
+
+    // The GBD-200 family answers the step request with an inverted Convoy packet the standard reader cannot parse.
+    override suspend fun getStepCount(peek: Boolean): org.avmedia.gshockapi.model.StepCounterData =
+        if (WatchInfo.model == WatchInfo.WatchModel.GBD_200) MoveActivityLogIO.requestStepCount()
+        else super.getStepCount(peek)
 
     override val dataReceivedHandlers: Map<Int, (String) -> Unit>
         get() =

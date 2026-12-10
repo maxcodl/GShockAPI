@@ -499,7 +499,8 @@ data object WatchInfo {
                 model = WatchModel.GBD_200,
                 hasAutoLight = true,
                 hasReminders = false,
-                worldCities = false,
+                // Gadgetbridge: clock slot 0 = home, slot 1 = the single world-time city.
+                worldCities = true, worldCitiesCount = 1, dstCount = 2,
                 hasTemperature = false,
                 vibrate = true,
                 chimeInSettings = true,
