@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.withTimeoutOrNull
 import no.nordicsemi.android.ble.BleManager
+import no.nordicsemi.android.ble.ConnectionPriorityRequest
 import no.nordicsemi.android.ble.observer.ConnectionObserver
 import org.avmedia.gshockapi.ProgressEvents
 import org.avmedia.gshockapi.casio.CasioConstants
@@ -130,6 +131,9 @@ private class GShockManagerImpl(
 
     override fun initialize() {
         ProgressEvents.onNext("BleManagerInitialized")
+        requestConnectionPriority(ConnectionPriorityRequest.CONNECTION_PRIORITY_HIGH)
+            .fail { _, status -> Timber.w("Failed to request high connection priority: $status") }
+            .enqueue()
         requestMtu(256)
             .with { _, mtu -> Timber.i("Negotiated BLE MTU: $mtu") }
             .fail { _, status -> Timber.w("Failed to negotiate BLE MTU: $status") }
@@ -226,6 +230,7 @@ private class GShockManagerImpl(
     }
 
     override fun release() {
+        val wasConnectedOrConnecting = isConnected || connectionState == ConnectionState.CONNECTING
         connectionState = ConnectionState.DISCONNECTING
 
         scope.cancel()
@@ -233,7 +238,7 @@ private class GShockManagerImpl(
 
         // Tell the watch first, then close. Closing the GATT before the disconnect leaves the watch holding the link:
         // it keeps showing "connected", does not advertise, and the phone cannot reconnect until the watch times out.
-        if (isConnected) {
+        if (wasConnectedOrConnecting) {
             val closeOnce = java.util.concurrent.atomic.AtomicBoolean(false)
             val closeNow = { if (closeOnce.compareAndSet(false, true)) close() }
             disconnect().done { closeNow() }.fail { _, _ -> closeNow() }.enqueue()
@@ -299,7 +304,7 @@ private class GShockManagerImpl(
             Timber.i("$device DeviceReady")
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
-                device.bondState != BluetoothDevice.BOND_BONDED
+                device.bondState == BluetoothDevice.BOND_NONE
             ) {
                 device.createBond()
             }
