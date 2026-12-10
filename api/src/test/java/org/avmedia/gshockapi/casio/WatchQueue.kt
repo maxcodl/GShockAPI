@@ -10,6 +10,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.avmedia.gshockapi.ble.GetSetMode
+import org.avmedia.gshockapi.log.WatchTrafficLog
 import timber.log.Timber
 import java.util.UUID
 
@@ -48,6 +49,8 @@ class WatchQueue(
         val answer = CompletableDeferred<ByteArray>()
     }
 
+    private class QueueCleared(reason: String) : IllegalStateException(reason)
+
     private val items = Channel<Item>(Channel.UNLIMITED)
     private val lock = Any()
     private var waiting: Waiting? = null
@@ -68,7 +71,7 @@ class WatchQueue(
 
     /** Fails everything that waits (a link that is gone). */
     fun clear(reason: String) {
-        synchronized(lock) { waiting?.answer?.complete(byteArrayOf(0xFF.toByte())) }
+        synchronized(lock) { waiting?.answer?.completeExceptionally(QueueCleared(reason)) }
         while (true) {
             val item = items.tryReceive().getOrNull() ?: break
             item.done.complete(Outcome.failed(reason))
@@ -94,23 +97,35 @@ class WatchQueue(
         if (bytes[0] == 0xFF.toByte() || CommandTable.matches(w.frame, bytes)) w.answer.complete(bytes)
     }
 
-    private suspend fun runOne(item: Item): Outcome =
-        try {
+    private suspend fun runOne(item: Item): Outcome {
+        val rawCode = item.data.firstOrNull()?.let { it.toInt() and 0xFF }
+        val opcodeLabel =
+            if (item.handle == GetSetMode.NOTIFY) {
+                "Phone notification"
+            } else {
+                WatchTrafficLog.opcodeName(rawCode)?.let { "${WatchTrafficLog.formatOpcode(rawCode)} $it" }
+                    ?: WatchTrafficLog.formatOpcode(rawCode)
+            }
+        val frameHex = WatchTrafficLog.formatBytes(item.data)
+        return try {
             when (val verdict = CommandTable.check(item.handle, item.data)) {
                 is Verdict.Reject -> {
                     Timber.w("Watch request refused: ${verdict.reason}")
+                    WatchTrafficLog.recordTx(rawCode, opcodeLabel, frameHex, success = false, detail = "Rejected: ${verdict.reason}")
                     Outcome.failed(verdict.reason)
                 }
                 is Verdict.Send ->
-                    send(WatchChannel.of(item.handle), verdict).also {
+                    send(WatchChannel.of(item.handle), verdict, rawCode, opcodeLabel).also {
                         if (!it.ok) logFailure(WatchChannel.of(item.handle), item.data[0].toInt() and 0xFF, it.reason)
                     }
             }
         } catch (t: Throwable) {
             if (t is kotlinx.coroutines.CancellationException) throw t
             Timber.e(t, "Watch request failed")
+            WatchTrafficLog.recordTx(rawCode, opcodeLabel, frameHex, success = false, detail = "Error: ${t.message ?: t.javaClass.simpleName}")
             Outcome.failed(t.message ?: "error")
         }
+    }
 
     private val unsupportedLogged = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
 
@@ -135,22 +150,51 @@ class WatchQueue(
     private suspend fun send(
         channel: WatchChannel,
         verdict: Verdict.Send,
+        rawCode: Int?,
+        opcodeLabel: String,
     ): Outcome {
+        val sentHex = WatchTrafficLog.formatBytes(verdict.frame)
         if (channel != WatchChannel.READ_REQUEST) {
             val ok = transport.write(channel, verdict.frame)
+            WatchTrafficLog.recordTx(
+                code = rawCode,
+                label = opcodeLabel,
+                hex = sentHex,
+                success = ok,
+                detail = if (ok) "Sent OK (${channel.name})" else "Send FAILED (${channel.name})",
+            )
             return if (ok) Outcome(true) else Outcome.failed("The write to the watch failed.")
         }
 
         val w = Waiting(verdict.frame)
         synchronized(lock) { waiting = w }
         try {
-            if (!transport.write(channel, verdict.frame)) return Outcome.failed("The read request could not be sent.")
+            val sent = transport.write(channel, verdict.frame)
+            WatchTrafficLog.recordTx(
+                code = rawCode,
+                label = opcodeLabel,
+                hex = sentHex,
+                success = sent,
+                detail = if (sent) "Read request sent OK (${channel.name})" else "Read request write FAILED (${channel.name})",
+            )
+            if (!sent) return Outcome.failed("The read request could not be sent.")
             val limit = verdict.spec?.timeoutMs ?: readTimeoutMs
             val answer =
-                withTimeoutOrNull(minOf(limit, readTimeoutMs)) { w.answer.await() }
-                    ?: return Outcome.failed("The watch did not answer within ${readTimeoutMs / 1000} s.")
+                try {
+                    withTimeoutOrNull(minOf(limit, readTimeoutMs)) { w.answer.await() }
+                } catch (e: QueueCleared) {
+                    val reason = e.message ?: "The link to the watch was closed."
+                    WatchTrafficLog.recordRx(rawCode, opcodeLabel, "", success = false, detail = reason)
+                    return Outcome.failed(reason)
+                } ?: run {
+                    val reason = "The watch did not answer within ${readTimeoutMs / 1000} s."
+                    WatchTrafficLog.recordRx(rawCode, opcodeLabel, "", success = false, detail = reason)
+                    return Outcome.failed(reason)
+                }
+            val answerHex = WatchTrafficLog.formatBytes(answer)
             if (answer[0] == 0xFF.toByte()) {
                 val status = answer.getOrNull(1)?.let { "%02X".format(it) } ?: "none"
+                WatchTrafficLog.recordRx(rawCode, opcodeLabel, answerHex, success = false, detail = "Watch refused read (status $status)")
                 return Outcome.failed("The watch refused the read (status $status).")
             }
             if (!CommandTable.longEnough(
@@ -158,8 +202,10 @@ class WatchQueue(
                     answer,
                 )
             ) {
+                WatchTrafficLog.recordRx(rawCode, opcodeLabel, answerHex, success = false, detail = "Reply too short (${answer.size} B)")
                 return Outcome(false, "The answer is shorter than the layout needs.", answer)
             }
+            WatchTrafficLog.recordRx(rawCode, opcodeLabel, answerHex, success = true, detail = "Read reply OK (${answer.size} B)")
             return Outcome(true, null, answer)
         } finally {
             synchronized(lock) { waiting = null }

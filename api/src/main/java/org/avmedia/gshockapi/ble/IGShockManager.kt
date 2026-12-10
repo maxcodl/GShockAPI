@@ -19,6 +19,7 @@ import org.avmedia.gshockapi.ProgressEvents
 import org.avmedia.gshockapi.casio.CasioConstants
 import org.avmedia.gshockapi.casio.CommandTable
 import org.avmedia.gshockapi.casio.WatchChannel
+import org.avmedia.gshockapi.log.WatchTrafficLog
 import timber.log.Timber
 import java.util.UUID
 
@@ -135,8 +136,14 @@ private class GShockManagerImpl(
             .fail { _, status -> Timber.w("Failed to request high connection priority: $status") }
             .enqueue()
         requestMtu(256)
-            .with { _, mtu -> Timber.i("Negotiated BLE MTU: $mtu") }
-            .fail { _, status -> Timber.w("Failed to negotiate BLE MTU: $status") }
+            .with { _, mtu ->
+                Timber.i("Negotiated BLE MTU: $mtu")
+                WatchTrafficLog.recordLink("BLE MTU negotiated", "MTU=$mtu bytes", success = true)
+            }
+            .fail { _, status ->
+                Timber.w("Failed to negotiate BLE MTU: $status")
+                WatchTrafficLog.recordLink("BLE MTU failed", "status=$status", success = false)
+            }
             .enqueue()
         registerNotifications()
     }
@@ -191,7 +198,18 @@ private class GShockManagerImpl(
                 Timber.d("Notification from ${char.uuid}: $hexData")
                 org.avmedia.gshockapi.casio.NotificationSubscriptions.logNotification(char.uuid, hexData)
                 org.avmedia.gshockapi.casio.WatchLink.onNotification(char.uuid, hexData)
-                org.avmedia.gshockapi.casio.WatchLink.withSource(char.uuid) { dataReceivedCallback?.dataReceived(hexData) }
+                val callback = dataReceivedCallback
+                if (callback == null) {
+                    WatchTrafficLog.recordRx(
+                        code = null,
+                        label = "Char ${char.uuid.toString().substring(4, 8)}",
+                        hex = hexData.orEmpty(),
+                        success = false,
+                        detail = "Dropped RX: no data callback installed",
+                    )
+                } else {
+                    org.avmedia.gshockapi.casio.WatchLink.withSource(char.uuid) { callback.dataReceived(hexData) }
+                }
             }
             Timber.i("=======> registered notification callback for ${char.uuid}")
             enableNotifications(char)
@@ -279,12 +297,14 @@ private class GShockManagerImpl(
     inner class ConnectionEventHandler : ConnectionObserver {
         override fun onDeviceConnecting(device: BluetoothDevice) {
             Timber.i("$device onDeviceConnecting")
+            WatchTrafficLog.recordLink("BLE Connecting", device.address, success = null)
             connectionState = ConnectionState.CONNECTING
         }
 
         @SuppressLint("MissingPermission")
         override fun onDeviceConnected(device: BluetoothDevice) {
             Timber.i("$device onDeviceConnected — waiting for service discovery")
+            WatchTrafficLog.recordLink("BLE ACL Connected", "${device.address} — discovering services", success = true)
             ProgressEvents.onNext("ConnectionStarted")
             connectionState = ConnectionState.CONNECTING
             org.avmedia.gshockapi.casio.ConnectionSetup.reset()
@@ -295,6 +315,7 @@ private class GShockManagerImpl(
             reason: Int,
         ) {
             Timber.w("$device onDeviceFailedToConnect, reason=$reason")
+            WatchTrafficLog.recordLink("BLE Connect Failed", "${device.address} reason=$reason", success = false)
             ProgressEvents.onNext("ConnectionFailed")
             connectionState = ConnectionState.DISCONNECTED
         }
@@ -306,10 +327,12 @@ private class GShockManagerImpl(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
                 device.bondState == BluetoothDevice.BOND_NONE
             ) {
+                WatchTrafficLog.recordLink("BLE Bonding", "Starting createBond() on ${device.address}", success = null)
                 device.createBond()
             }
 
             val name = resolveDeviceName(device.name)
+            WatchTrafficLog.recordLink("Watch Ready", "$name (${device.address}) bond=${device.bondState}", success = true)
             onConnected(name, device.address)
 
             connectionState = ConnectionState.CONNECTED
@@ -332,6 +355,7 @@ private class GShockManagerImpl(
             device: BluetoothDevice,
             reason: Int,
         ) {
+            WatchTrafficLog.recordLink("BLE Disconnected", "${device.address} reason=$reason", success = false)
             ProgressEvents.onNext("Disconnect", device)
             org.avmedia.gshockapi.casio.ConnectionSetup.onLinkLost()
             // A LifeLog read in progress ends with the link (it must not run its setup on the next one).

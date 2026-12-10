@@ -4,6 +4,7 @@ import CachedIO
 import android.os.Build
 import androidx.annotation.RequiresApi
 import kotlinx.coroutines.CompletableDeferred
+import org.avmedia.gshockapi.log.WatchTrafficLog
 import org.avmedia.gshockapi.utils.Utils
 import timber.log.Timber
 
@@ -51,7 +52,7 @@ object ButtonPressedIOFunctional {
             val pressedButton = bleIntArr[8]
             when (pressedButton) {
                 in 0..1 -> IO.WatchButton.LOWER_LEFT
-                2 -> IO.WatchButton.FIND_PHONE
+                2, 11 -> IO.WatchButton.FIND_PHONE // 11: the same request on an always-linked watch
                 3 -> IO.WatchButton.NO_BUTTON // auto time set, no physical button pressed
                 4 -> IO.WatchButton.LOWER_RIGHT
                 else -> {
@@ -171,13 +172,21 @@ object ButtonPressedIO {
 
     fun onReceived(data: String) {
         Timber.i("Button info response received: $data")
+        val kind = ButtonPressedIOFunctional.parseConnectionKind(data)
         synchronized(this) {
-            state = state.copy(connectionKind = ButtonPressedIOFunctional.parseConnectionKind(data))
+            state = state.copy(connectionKind = kind)
         }
         // Use pure function to parse button press
         ButtonPressedIOFunctional.parseButtonPress(data)
             .fold(
                 onSuccess = { button ->
+                    WatchTrafficLog.recordButton(
+                        code = 0x10,
+                        label = "Watch button 0x10 -> ${button.name}",
+                        hex = data,
+                        success = button != IO.WatchButton.INVALID,
+                        detail = "Connection kind byte[8]=${kind?.let { "$it (0x%02X)".format(it) } ?: "?"}",
+                    )
                     answer = Answer(button, clock())
                     synchronized(this) {
                         if (state.deferredResult == null) {
@@ -188,6 +197,13 @@ object ButtonPressedIO {
                     }
                 },
                 onFailure = { error ->
+                    WatchTrafficLog.recordButton(
+                        code = 0x10,
+                        label = "Watch button 0x10 parse failed",
+                        hex = data,
+                        success = false,
+                        detail = error.message ?: "Invalid 0x10 frame",
+                    )
                     Timber.e("Failed to parse button press: ${error.message}")
                     synchronized(this) {
                         state.deferredResult?.complete(IO.WatchButton.INVALID)

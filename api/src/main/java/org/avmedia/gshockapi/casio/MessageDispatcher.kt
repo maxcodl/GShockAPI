@@ -17,6 +17,7 @@ import org.avmedia.gshockapi.io.SettingsIO
 import org.avmedia.gshockapi.io.TimeAdjustmentIO
 import org.avmedia.gshockapi.io.TimeIO
 import org.avmedia.gshockapi.io.TimerIO
+import org.avmedia.gshockapi.log.WatchTrafficLog
 import org.avmedia.gshockapi.protocols.StandardProtocol
 import org.avmedia.gshockapi.protocols.WatchProtocol
 import org.json.JSONObject
@@ -77,9 +78,23 @@ object MessageDispatcher {
         data: String,
         protocol: WatchProtocol = StandardProtocol,
     ) {
+        val rawKey = protocol.extractKey(data)
+        val rawLabel =
+            rawKey?.let { k ->
+                WatchTrafficLog.opcodeName(k)?.let { "${WatchTrafficLog.formatOpcode(k)} $it" }
+                    ?: WatchTrafficLog.formatOpcode(k)
+            } ?: "Watch RX"
+
         // The answer to a settings read that waits goes to that read; everything else is dispatched as usual.
-        if (RawSettingIO.offer(data)) return
-        val key = protocol.extractKey(data) ?: return
+        if (RawSettingIO.offer(data)) {
+            WatchTrafficLog.recordRx(rawKey, rawLabel, data, success = true, detail = "Settings read received OK")
+            return
+        }
+        val key =
+            rawKey ?: run {
+                WatchTrafficLog.recordRx(null, "Malformed watch packet", data, success = false, detail = "Could not extract opcode")
+                return
+            }
         Timber.d("MessageDispatcher: onReceived key: $key, data: $data")
         if (key == 0x10) {
             Timber.i("Dispatching button info response (0x10)")
@@ -87,10 +102,32 @@ object MessageDispatcher {
         val handler = protocol.dataReceivedHandlers[key]
         if (handler == null) {
             Timber.e("No handler registered for key: $key")
+            WatchTrafficLog.recordRx(key, rawLabel, data, success = false, detail = "No handler registered")
             return
         }
 
         val dataToProcess = protocol.unwrapPayload(data, key)
-        handler(dataToProcess)
+        try {
+            handler(dataToProcess)
+            if (key != 0x10 && key != 0x0A) {
+                val isErrorFrame = (key and 0xFF) == 0xFF
+                WatchTrafficLog.recordRx(
+                    code = key,
+                    label = rawLabel,
+                    hex = data,
+                    success = !isErrorFrame,
+                    detail = if (isErrorFrame) "Watch error frame received" else "Received & dispatched OK",
+                )
+            }
+        } catch (t: Throwable) {
+            WatchTrafficLog.recordRx(
+                code = key,
+                label = rawLabel,
+                hex = data,
+                success = false,
+                detail = "Handler failed: ${t.message ?: t.javaClass.simpleName}",
+            )
+            throw t
+        }
     }
 }
