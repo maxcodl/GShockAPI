@@ -3,7 +3,9 @@ package org.avmedia.gshockapi.ble
 import android.Manifest
 import android.annotation.SuppressLint
 import android.companion.AssociationRequest
+import android.bluetooth.le.ScanFilter
 import android.companion.BluetoothDeviceFilter
+import android.companion.BluetoothLeDeviceFilter
 import android.companion.CompanionDeviceManager
 import android.companion.ObservingDevicePresenceRequest
 import android.content.Context
@@ -41,9 +43,17 @@ object GShockPairingManager {
                 .setNamePattern(Pattern.compile(DEVICE_NAME_PATTERN, Pattern.CASE_INSENSITIVE))
                 .build()
 
+        // Newer watches (e.g. GBD-200) only advertise over BLE, which the classic filter never sees.
+        val leFilter =
+            BluetoothLeDeviceFilter.Builder()
+                .setNamePattern(Pattern.compile(DEVICE_NAME_PATTERN, Pattern.CASE_INSENSITIVE))
+                .setScanFilter(ScanFilter.Builder().build())
+                .build()
+
         val builder =
             AssociationRequest.Builder()
                 .addDeviceFilter(deviceFilter)
+                .addDeviceFilter(leFilter)
                 .setSingleDevice(true)
 
         val pairingRequest = builder.build()
