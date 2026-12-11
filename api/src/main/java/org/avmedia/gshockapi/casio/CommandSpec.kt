@@ -154,6 +154,7 @@ object CommandTable {
                 back = CHECKED,
                 unsolicited = true,
             ),
+            rw(0x3E, "run mode face"),
             rw(0x40, "activity setting 40", ReadSpec(minValue = 4), back = CHECKED),
             rw(0x41, "setting 41", ReadSpec(minValue = 4), back = CHECKED),
             rw(0x42, "notification method", ReadSpec(minValue = 5), back = CHECKED),
@@ -163,7 +164,7 @@ object CommandTable {
             CommandSpec(0x47, "setup done (watch to app)", unsolicited = true),
             rw(0x48, "location service for run mode"),
             CommandSpec(0x49, "connection check", write = WriteSpec(), unsolicited = true),
-            rw(0x4A, "mode customize list"),
+            rw(0x4A, "mode customize 2"),
             rw(0x4C, "synchronous buzzer"),
             rw(0x4E, "activity value", ReadSpec(options = ONE, matchOptions = 1), back = CHECKED),
             rw(0x4F, "physical settings", ReadSpec(minValue = 9), back = CHECKED),
@@ -176,11 +177,12 @@ object CommandTable {
             rw(0x56, "activity value 56", ReadSpec(options = ONE, matchOptions = 0), back = CHECKED),
             rw(0x57, "stride", ReadSpec(minValue = 2), back = CHECKED),
             rw(0x58, "activity value 58", ReadSpec(options = ONE, matchOptions = 1), back = CHECKED),
-            rw(0x59, "mode customize default"),
+            rw(0x59, "mode customize 3"),
             rw(0x80, "pace guide"),
             rw(0x82, "heart rate zone"),
-            rw(0x83, "heart rate measurement"),
-            rw(0x84, "power save mode"),
+            rw(0x83, "mt setting"),
+            // Firmware update information of the radio chip: read only, never written.
+            readOnly(0x84, "ble firmware update information"),
         )
 
     private val byCode: Map<Int, CommandSpec> = specs.associateBy { it.code }

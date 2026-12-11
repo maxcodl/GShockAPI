@@ -199,6 +199,94 @@ object MoveSettingCodecs {
         return Frame.u8(frame, 1)
     }
 
+    /**
+     * More `0x11` alert fields (value indices): index 0 bits 0-1 other apps level (0..3), index 1 bits 6-7 calendar
+     * level (0..3), index 3 bits 4-7 alarm alert code (valid codes 2, 5, 10; what they mean on the watch is not
+     * known), index 4 bit 6 clear = alert animation on.
+     */
+    data class BleExtraAlerts(
+        val others: Int,
+        val calendar: Int,
+        val alarm: Int,
+        val animation: Boolean,
+    )
+
+    val BLE_ALARM_CODES: Set<Int> = setOf(2, 5, 10)
+
+    fun parseBleExtraAlerts(frame: ByteArray): BleExtraAlerts? {
+        if (!Frame.hasIndex(frame, BLE_CODE, BLE_MIN_VALUE_INDEX)) return null
+        val b0 = Frame.u8(frame, 0) ?: return null
+        val b1 = Frame.u8(frame, 1) ?: return null
+        val b3 = Frame.u8(frame, 3) ?: return null
+        val b4 = Frame.u8(frame, 4) ?: return null
+        return BleExtraAlerts(
+            others = b0 and 0x03,
+            calendar = (b1 ushr 6) and 0x03,
+            alarm = (b3 ushr 4) and 0x0F,
+            animation = (b4 and 0x40) == 0,
+        )
+    }
+
+    /** Updates the other apps alert level (`0..3`), value index 0 bits 0-1. */
+    fun withBleOthersAlert(
+        frame: ByteArray,
+        level: Int,
+    ): ByteArray? {
+        if (!Frame.hasIndex(frame, BLE_CODE, BLE_MIN_VALUE_INDEX) || level !in 0..3) return null
+        val b0 = Frame.u8(frame, 0) ?: return null
+        return Frame.withBytes(frame, mapOf(0 to ((b0 and 0xFC) or level)))
+    }
+
+    /** Updates the calendar alert level (`0..3`), value index 1 bits 6-7. */
+    fun withBleCalendarAlert(
+        frame: ByteArray,
+        level: Int,
+    ): ByteArray? {
+        if (!Frame.hasIndex(frame, BLE_CODE, BLE_MIN_VALUE_INDEX) || level !in 0..3) return null
+        val b1 = Frame.u8(frame, 1) ?: return null
+        return Frame.withBytes(frame, mapOf(1 to ((b1 and 0x3F) or (level shl 6))))
+    }
+
+    /** Updates the alarm alert code (one of [BLE_ALARM_CODES]), value index 3 bits 4-7; the vibration nibble is kept. */
+    fun withBleAlarmAlert(
+        frame: ByteArray,
+        code: Int,
+    ): ByteArray? {
+        if (!Frame.hasIndex(frame, BLE_CODE, BLE_MIN_VALUE_INDEX) || code !in BLE_ALARM_CODES) return null
+        val b3 = Frame.u8(frame, 3) ?: return null
+        return Frame.withBytes(frame, mapOf(3 to ((b3 and 0x0F) or (code shl 4))))
+    }
+
+    /** Turns the alert animation on or off: value index 4 bit 6, clear means on. */
+    fun withBleAlertAnimation(
+        frame: ByteArray,
+        on: Boolean,
+    ): ByteArray? {
+        if (!Frame.hasIndex(frame, BLE_CODE, BLE_MIN_VALUE_INDEX)) return null
+        val b4 = Frame.u8(frame, 4) ?: return null
+        return Frame.withBytes(frame, mapOf(4 to Frame.bits(b4, 0x40, !on)))
+    }
+
+    /** Availability confirmation switch: value index 10 bit 6 set means on. Null when the frame is too short. */
+    fun parseBleAvailabilityConfirmation(frame: ByteArray): Boolean? {
+        if (!Frame.hasIndex(frame, BLE_CODE, 10)) return null
+        val b10 = Frame.u8(frame, 10) ?: return null
+        return (b10 and 0x40) != 0
+    }
+
+    fun withBleAvailabilityConfirmation(
+        frame: ByteArray,
+        on: Boolean,
+    ): ByteArray? {
+        if (!Frame.hasIndex(frame, BLE_CODE, 10)) return null
+        val b10 = Frame.u8(frame, 10) ?: return null
+        return Frame.withBytes(frame, mapOf(10 to Frame.bits(b10, 0x40, on)))
+    }
+
+    val BLE_FLAG_BYTE_2: Set<Int> = setOf(2)
+    val BLE_FLAG_BYTE_5: Set<Int> = setOf(5)
+    val BLE_FLAG_BYTE_11: Set<Int> = setOf(11)
+
     val BLE_FLAG_BYTE_1: Set<Int> = setOf(1)
     val BLE_FLAG_BYTE_3: Set<Int> = setOf(3)
     val BLE_FLAG_BYTE_4: Set<Int> = setOf(4)
