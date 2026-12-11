@@ -40,7 +40,13 @@ class MoveProtocolAndCodecsTest {
             assertSame(name, MoveProtocol, info.protocol)
             assertTrue("$name step counter", info.hasStepCounter)
             assertTrue("$name app notifications", info.hasAppNotifications)
-            assertTrue("$name vibrate", info.vibrate)
+            // The GBD-200 basic settings frame is 12 bytes: no button-vibration byte.
+            if (name == "CASIO GBD-200") {
+                assertFalse("$name vibrate", info.vibrate)
+                assertEquals("$name settings size", 12, info.settingsSize)
+            } else {
+                assertTrue("$name vibrate", info.vibrate)
+            }
             assertFalse("$name tide", info.hasTide)
             assertTrue("$name move family", WatchInfo.isMoveFamily(name))
         }

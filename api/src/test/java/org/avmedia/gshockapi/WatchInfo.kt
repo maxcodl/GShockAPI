@@ -504,7 +504,9 @@ data object WatchInfo {
                 worldCities = true, worldCitiesCount = 1, dstCount = 1,
                 // 0x28 byte 1 is the watch's temperature in °C (signed); module 3506 fills it (its update gate needs 15 °C or more).
                 hasTemperature = true,
-                vibrate = true,
+                // The 0x13 basic settings frame is 12 bytes long: there is no byte 12, so no button-vibration bit.
+                // Vibration for calls and alerts lives in the notification settings (0x42) instead.
+                vibrate = false, settingsSize = 12,
                 chimeInSettings = true,
                 findButtonUserDefined = true,
                 hasDoNotDisturb = true,
