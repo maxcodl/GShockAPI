@@ -85,15 +85,36 @@ object MoveActivityLogIO {
     /** [decoded] = the whole answer, inverted back (see [MoveActivityLogCodec.StepReplyAssembler]). */
     internal fun stepCountOf(decoded: ByteArray): org.avmedia.gshockapi.model.StepCounterData? {
         val reply = MoveActivityLogCodec.parseStepReply(decoded) ?: return null
-        Timber.i("MoveStepCount: ${reply.steps} steps, ${reply.kcal} kcal at ${reply.timestamp} (${decoded.size} bytes)")
+        // The watch keeps its clock in UTC: everything is moved to the phone's zone here.
+        val zone = java.time.ZoneId.systemDefault()
+        val local = { utc: java.time.LocalDateTime -> utc.atOffset(java.time.ZoneOffset.UTC).atZoneSameInstant(zone).toLocalDateTime() }
+        val now = reply.timestamp?.let(local)
+        val past = MoveActivityLogCodec.parseHourlyHistory(decoded)
+            .map { org.avmedia.gshockapi.model.HourSteps(local(it.startUtc), it.steps, it.kcal) }
+        Timber.i("MoveStepCount: ${reply.steps} steps, ${reply.kcal} kcal at $now, ${past.size} past hours (${decoded.size} bytes)")
         return org.avmedia.gshockapi.model.StepCounterData(
-            timestamp = reply.timestamp,
+            timestamp = now,
             hourlySteps = emptyList(),
             dailyHistory = emptyList(),
             currentDaySteps = reply.steps,
             watchKcal = reply.kcal,
+            hourlyByHour = now?.let { todayByHour(it, reply.steps, past) } ?: emptyList(),
             raw = decoded,
+            pastHours = past,
         )
+    }
+
+    /** Today's 24 hour slots: the finished hours of today, and the rest of the day's total in the current hour. */
+    internal fun todayByHour(
+        now: java.time.LocalDateTime,
+        totalToday: Int,
+        past: List<org.avmedia.gshockapi.model.HourSteps>,
+    ): List<Int?> {
+        val slots = MutableList<Int?>(24) { null }
+        past.filter { it.start.toLocalDate() == now.toLocalDate() }.forEach { slots[it.start.hour] = (slots[it.start.hour] ?: 0) + it.steps }
+        val rest = totalToday - slots.sumOf { it ?: 0 }
+        if (rest > 0) slots[now.hour] = (slots[now.hour] ?: 0) + rest
+        return slots
     }
 
     /**

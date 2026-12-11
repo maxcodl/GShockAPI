@@ -215,6 +215,42 @@ object MoveActivityLogCodec {
         return StepReply(timestamp, if (steps == -2) 0 else steps, kcal)
     }
 
+    /** One finished hour of the watch's step history; [startUtc] is the start of that hour in UTC. */
+    data class HourSample(val startUtc: LocalDateTime, val steps: Int, val kcal: Int?)
+
+    private const val HISTORY_STEPS = 0x04
+    private const val HISTORY_KCAL = 0x05
+
+    /**
+     * The hourly history after the 18-byte head of a step answer (byte 17 = 0 when present): blocks of
+     * type(1) length(LE16, bytes) then LE16 values. Type 4 = steps, type 5 = kcal (same order). The first value is the
+     * hour before the answer's hour (the watch clock is UTC), each next one an hour earlier. 0xFFFE means none (0).
+     */
+    fun parseHourlyHistory(d: ByteArray): List<HourSample> {
+        val reply = parseStepReply(d)?.timestamp ?: return emptyList()
+        if (d.size <= 18 || d[17].toInt() != 0) return emptyList()
+        val hourStart = reply.withMinute(0)
+        val steps = ArrayList<Int>()
+        val kcal = ArrayList<Int>()
+        var i = 18
+        while (i + 3 <= d.size) {
+            val type = d[i].toInt() and 0xFF
+            val length = u16Le(d, i + 1)
+            i += 3
+            val end = minOf(d.size, i + length)
+            while (i + 2 <= end) {
+                val value = u16Le(d, i).let { if (it >= 0xFFFE) 0 else it }
+                when (type) {
+                    HISTORY_STEPS -> steps += value
+                    HISTORY_KCAL -> kcal += value
+                }
+                i += 2
+            }
+            i = end
+        }
+        return steps.mapIndexed { n, s -> HourSample(hourStart.minusHours(n + 1L), s, kcal.getOrNull(n)) }
+    }
+
     /** DRSP start packet: `[0x00, category, addr LE32, length LE32]`. */
     fun startRequest(
         category: Int,

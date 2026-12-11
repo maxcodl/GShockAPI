@@ -14,6 +14,10 @@ data class ActivityPeriod(
     val distanceMeters: Int? = null,
 )
 
+/** Steps (and kcal, when sent) of one hour that starts at [start], phone-local time. */
+@Keep
+data class HourSteps(val start: LocalDateTime, val steps: Int, val kcal: Int?)
+
 /**
  * ABL-100WE life-log record.
  *
@@ -47,6 +51,10 @@ data class StepCounterData(
     val warnings: List<String> = emptyList(),
     // DW-H5600 health data (energy, heart rate, goal). Null for ABL-100 and other watches.
     val h5600: H5600HealthData? = null,
+    /** Today's energy in kcal as counted by the watch itself (GBD-200 style Move watches). Null if not sent. */
+    val watchKcal: Int? = null,
+    /** Finished hours the watch still holds, newest first, in phone-local time (GBD-200 style Move watches). */
+    val pastHours: List<HourSteps> = emptyList(),
 ) {
     companion object {
         fun unavailable() =
