@@ -19,6 +19,7 @@ import org.avmedia.gshockapi.model.Settings
 import org.avmedia.gshockapi.model.SmartAlarm
 import org.avmedia.gshockapi.model.SoundMode
 import org.avmedia.gshockapi.model.WatchFaceItem
+import org.avmedia.gshockapi.protocols.MoveProtocol
 import org.avmedia.gshockapi.utils.Utils
 import org.json.JSONObject
 import timber.log.Timber
@@ -486,6 +487,21 @@ object SettingsIO {
                         Timber.e(error, "Failed to set DW-H5600 settings")
                     }
                 }
+            }
+            return
+        }
+
+        if (WatchInfo.protocol is MoveProtocol) {
+            // Read, change only the bits the settings model owns, write: a frame built from zeros drops flags such as
+            // the GBD-200's byte 1 bit 0x20, and the watch then turns Do Not Disturb on.
+            val fields = valueObj.keys().asSequence().associateWith { key -> valueObj.opt(key).takeUnless { valueObj.isNull(key) } }
+            CoroutineScope(Dispatchers.IO).launch {
+                val result =
+                    RawSettingIO.modifySafe(CasioConstants.CHARACTERISTICS.CASIO_SETTING_FOR_BASIC.code, SettingsIOFunctional.OWNED_BYTES) { frame ->
+                        val packet = IntArray(frame.size) { frame[it].toInt() and 0xFF }
+                        Utils.byteArrayOfIntArray(SettingsIOFunctional.applyTo(packet, fields))
+                    }
+                Timber.i("Basic settings (0x13) write: $result")
             }
             return
         }
