@@ -17,6 +17,13 @@ enum class NotificationType(val value: Int) {
     MESSAGE(4),
     CALENDAR(5),
     EMAIL_SMS(6),
+    NEWS(7),
+    HEALTH(8),
+    BUSINESS(9),
+    LOCATION(10),
+    ENTERTAINMENT(11),
+    CONDITION(12),
+    ADVERTISEMENT(13),
 }
 
 @Keep
