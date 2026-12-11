@@ -500,7 +500,8 @@ data object WatchInfo {
                 hasAutoLight = true,
                 hasReminders = false,
                 worldCities = false,
-                hasTemperature = false,
+                // 0x28 byte 1 is the watch's temperature in °C (signed); module 3506 fills it (its update gate needs 15 °C or more).
+                hasTemperature = true,
                 vibrate = true,
                 chimeInSettings = true,
                 findButtonUserDefined = true,

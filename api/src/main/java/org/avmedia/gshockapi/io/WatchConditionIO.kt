@@ -27,8 +27,9 @@ object WatchConditionIOFunctional {
      * Pure decoder: Extracts battery level and temperature from raw data.
      *
      * Protocol format:
-     * [1] - Battery raw level (calibrated using watch-specific limits)
-     * [2] - Temperature in Celsius
+     * [1] - Battery raw level, unsigned (calibrated using watch-specific limits)
+     * [2] - Temperature in Celsius, signed (below 0 °C is negative)
+     * [3] - Flash status bits, [5..6] - MTU size, little endian (not decoded here)
      *
      * Battery calibration: Maps raw value to 0-100% using watch-specific
      * lower and upper limits from WatchInfo.batteryLevelLowerLimit/UpperLimit
@@ -48,7 +49,7 @@ object WatchConditionIOFunctional {
                 throw IllegalArgumentException("Watch condition data too short: ${bytes.size} bytes (need 2)")
             }
 
-            val batteryRawValue = bytes[0].toInt()
+            val batteryRawValue = bytes[0].toInt() and 0xFF
             Timber.i("battery level raw value: $batteryRawValue")
 
             // Calibrate battery level using watch-specific limits (the connected watch's unless given)

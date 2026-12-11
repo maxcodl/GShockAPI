@@ -501,7 +501,8 @@ data object WatchInfo {
                 hasReminders = false,
                 // Gadgetbridge: clock slot 0 = home, slot 1 = the single world-time city.
                 worldCities = true, worldCitiesCount = 1, dstCount = 2,
-                hasTemperature = false,
+                // 0x28 byte 1 is the watch's temperature in °C (signed); module 3506 fills it (its update gate needs 15 °C or more).
+                hasTemperature = true,
                 vibrate = true,
                 chimeInSettings = true,
                 findButtonUserDefined = true,
