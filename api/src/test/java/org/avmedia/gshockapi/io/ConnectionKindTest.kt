@@ -49,6 +49,7 @@ class ConnectionKindTest {
         assertEquals(IO.WatchButton.FIND_PHONE, ButtonPressedIOFunctional.parseButtonPress(frame(11)).getOrThrow())
         assertEquals(IO.WatchButton.NO_BUTTON, ButtonPressedIOFunctional.parseButtonPress(frame(3)).getOrThrow())
         assertEquals(IO.WatchButton.LOWER_RIGHT, ButtonPressedIOFunctional.parseButtonPress(frame(4)).getOrThrow())
+        assertEquals(IO.WatchButton.LOWER_RIGHT, ButtonPressedIOFunctional.parseButtonPress(frame(12)).getOrThrow())
         assertEquals(IO.WatchButton.ALLAYS_CONNECTED_CONNECTION, ButtonPressedIOFunctional.parseButtonPress(frame(14)).getOrThrow())
     }
 }

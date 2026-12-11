@@ -25,11 +25,11 @@ object ButtonPressedIOFunctional {
      *
      * Protocol format:
      * [8] - Button code:
-     *     0-1 = LOWER_LEFT
-     *     2   = FIND_PHONE
-     *     3   = NO_BUTTON (auto-time set, no physical button)
-     *     4   = LOWER_RIGHT
-     *     0xA, 0xB, 0xD, 0xE = ALWAYS_CONNECTED_CONNECTION
+     *     0-1   = LOWER_LEFT
+     *     2, 11 = FIND_PHONE
+     *     3     = NO_BUTTON (auto-time set, no physical button)
+     *     4, 12 = LOWER_RIGHT (get time / action)
+     *     0xA, 0xD, 0xE = ALWAYS_CONNECTED_CONNECTION
      *
      * Example data:
      *   RIGHT BUTTON: 0x10 17 62 07 38 85 CD 7F ->04<- 03 0F FF FF FF FF 24 00 00 00
@@ -54,7 +54,7 @@ object ButtonPressedIOFunctional {
                 in 0..1 -> IO.WatchButton.LOWER_LEFT
                 2, 11 -> IO.WatchButton.FIND_PHONE // 11: the same request on an always-linked watch
                 3 -> IO.WatchButton.NO_BUTTON // auto time set, no physical button pressed
-                4 -> IO.WatchButton.LOWER_RIGHT
+                4, 12 -> IO.WatchButton.LOWER_RIGHT // 12: "get time" on an always-linked watch
                 else -> {
                     // For always-connected watches, check if 0b1000 bit is set
                     // Possible values: 0xA, 0xB, 0xD, 0xE all have bit 3 set
