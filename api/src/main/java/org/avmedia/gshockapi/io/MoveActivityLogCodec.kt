@@ -48,6 +48,10 @@ object MoveActivityLogCodec {
         }
     }
 
+    /**
+     * One 256 byte activity header (category 30): byte 0 bit 1 clear = has GPS, 132..135 log size, 140..143 lap
+     * size, 149..155 start (UTC, year LE16), 163..166 first log block, 167..170 first lap block (all LE).
+     */
     data class ActivityHeader(
         val slot: Int,
         val hasGps: Boolean,
@@ -55,6 +59,8 @@ object MoveActivityLogCodec {
         val startUtc: LocalDateTime?,
         val firstLogAddress: Int,
         val raw: ByteArray,
+        val totalLapSize: Long = 0L,
+        val firstLapAddress: Int = 0,
     )
 
     data class GpsHeader(
@@ -70,6 +76,7 @@ object MoveActivityLogCodec {
         val hasGps: Boolean,
         val activityBytes: ByteArray,
         val gpsBytes: ByteArray,
+        val lapBytes: ByteArray = ByteArray(0),
     )
 
     /** Bit is active (0 in bitmap) within bytes 0..12. */
@@ -122,6 +129,8 @@ object MoveActivityLogCodec {
             startUtc = startUtc,
             firstLogAddress = firstAddr,
             raw = data.copyOf(),
+            totalLapSize = u32Le(data, 140),
+            firstLapAddress = if (data.size > 170) u32Le(data, 167).toInt() else 0,
         )
     }
 
@@ -139,30 +148,71 @@ object MoveActivityLogCodec {
     }
 
     /**
-     * Parses a 4 KiB flash block: extracts enabled payload starting at offset 16, and the next block address when
-     * present (not 0xFFFFFFFF).
+     * Parses a 4 KiB flash block. Activity and lap blocks: used size LE16 at byte 1, next block LE32 at byte 6.
+     * GPS blocks: used size at byte 0, next block at byte 5. The payload starts at byte 16. There is a next block
+     * only when none of its four address bytes is 0xFF.
      */
     fun parseBlock(
         block: ByteArray,
         isGpsBlock: Boolean = false,
     ): Pair<ByteArray, Int?> {
         if (block.size <= BLOCK_PAYLOAD_OFFSET) return ByteArray(0) to null
-        val sizeOffset = if (isGpsBlock) 2 else 0
-        val nextOffset = if (isGpsBlock) 6 else 4
+        val sizeOffset = if (isGpsBlock) 0 else 1
+        val nextOffset = if (isGpsBlock) 5 else 6
         val len = u16Le(block, sizeOffset).coerceIn(0, (block.size - BLOCK_PAYLOAD_OFFSET).coerceAtLeast(0))
         val payload = block.copyOfRange(BLOCK_PAYLOAD_OFFSET, BLOCK_PAYLOAD_OFFSET + len)
         val next =
-            if (block.size >= nextOffset + 4 &&
-                !(block[nextOffset] == (-1).toByte() &&
-                    block[nextOffset + 1] == (-1).toByte() &&
-                    block[nextOffset + 2] == (-1).toByte() &&
-                    block[nextOffset + 3] == (-1).toByte())
-            ) {
+            if (block.size > nextOffset + 3 && (0 until 4).none { block[nextOffset + it] == (-1).toByte() }) {
                 u32Le(block, nextOffset).toInt()
             } else {
                 null
             }
         return payload to next
+    }
+
+    /**
+     * The step-count answer (data request category 17) on the bulk channel: every byte inverted; after inverting,
+     * bytes 0..1 are the data length (LE) and the answer is that length plus 2 bytes long. It may span several
+     * notifications. [feed] returns true once the whole answer is in; [result] gives the inverted-back bytes.
+     */
+    class StepReplyAssembler {
+        private val buffer = java.io.ByteArrayOutputStream()
+        private var expected: Int? = null
+
+        fun feed(raw: ByteArray): Boolean {
+            val decoded = ByteArray(raw.size) { (raw[it].toInt() xor 0xFF).toByte() }
+            if (expected == null) {
+                if (decoded.size < 2) return false
+                expected = u16Le(decoded, 0) + 2
+            }
+            buffer.write(decoded)
+            return buffer.size() >= (expected ?: Int.MAX_VALUE)
+        }
+
+        fun result(): ByteArray {
+            val all = buffer.toByteArray()
+            return all.copyOf(minOf(all.size, expected ?: all.size))
+        }
+    }
+
+    /** Today's values from a step-count answer. [steps] 0 when the watch has none yet; [kcal] null when not sent. */
+    data class StepReply(
+        val timestamp: LocalDateTime?,
+        val steps: Int,
+        val kcal: Int?,
+    )
+
+    /**
+     * Parses an inverted-back step-count answer: length(2) year-2000 month day hour minute steps(LE32) kcal(LE16).
+     * Steps 0xFFFFFFFE means no data yet; kcal 0xFFFE or more means none. Null when shorter than the steps field.
+     */
+    fun parseStepReply(d: ByteArray): StepReply? {
+        if (d.size < 11) return null
+        fun u(i: Int) = d[i].toInt() and 0xFF
+        val steps = u(7) or (u(8) shl 8) or (u(9) shl 16) or (u(10) shl 24)
+        val timestamp = runCatching { LocalDateTime.of(2000 + u(2), u(3), u(4), u(5), u(6)) }.getOrNull()
+        val kcal = if (d.size >= 13) u16Le(d, 11).takeIf { it < 0xFFFE } else null
+        return StepReply(timestamp, if (steps == -2) 0 else steps, kcal)
     }
 
     /** DRSP start packet: `[0x00, category, addr LE32, length LE32]`. */

@@ -162,13 +162,14 @@ class MoveProtocolAndCodecsTest {
         assertEquals(2026, parsedAct.startUtc?.year)
         assertEquals(12, parsedAct.startUtc?.monthValue)
 
+        // Activity block: used size LE16 at byte 1, next block LE32 at byte 6 (all 0xFF = none).
         val block = ByteArray(64)
-        block[0] = 5
-        block[1] = 0
-        block[4] = 0xFF.toByte()
-        block[5] = 0xFF.toByte()
+        block[1] = 5
+        block[2] = 0
         block[6] = 0xFF.toByte()
         block[7] = 0xFF.toByte()
+        block[8] = 0xFF.toByte()
+        block[9] = 0xFF.toByte()
         for (i in 0 until 5) block[16 + i] = (i + 10).toByte()
         val (payload, next) = MoveActivityLogCodec.parseBlock(block, isGpsBlock = false)
         assertArrayEquals(byteArrayOf(10, 11, 12, 13, 14), payload)
