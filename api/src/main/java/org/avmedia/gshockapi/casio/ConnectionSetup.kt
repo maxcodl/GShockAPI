@@ -8,7 +8,7 @@ import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * The cheap, proven part of the per-connection setup the DW-H5600 family expects:
- * read `0x11` and write it back with byte index 4 bit 2 cleared; on a reconnect of the always-connect kind (9 or 10)
+ * read `0x11` and write it back with byte index 4 bits 2 and 3 cleared (kinds 0, 1, 5, 9, 10 only); on a reconnect of the always-connect kind (9 or 10)
  * also read `0x3B` and write it back unchanged, then read `0x3A` and write it back with bytes index 7 and 8 set to
  * `DC 05`. The "settings data for this kind of connection" step is not traced and is left out.
  *
@@ -29,6 +29,12 @@ object ConnectionSetup {
 
     /** 13: the watch connected itself after sleep, 14: after a link loss. The setup on these kinds: no 0x11, 0x3A, 0x3B; the 0x39 exchange. */
     private val SELF_CONNECT_KINDS = setOf(13, 14)
+
+    /** The kinds whose setup reads `0x11` and writes it back. Other kinds (find me 2, quick time 3 and 4, ...) leave `0x11` as it is. */
+    val BLE_SETTING_KINDS: Set<Int> = setOf(0, 1, 5, 9, 10)
+
+    /** Bits of `0x11` value byte 4 cleared on the write-back: bit 2 and bit 3. */
+    const val BLE_BYTE4_CLEAR_MASK = 0x0C
     private var selfConnect = false
     private var condition: List<Int> = emptyList()
 
@@ -172,20 +178,26 @@ object ConnectionSetup {
             nextName()
             return
         }
+        if (kind !in BLE_SETTING_KINDS) {
+            ConnectionKeepAlive.log("kind $kind: 0x11 is not written")
+            nextName()
+            return
+        }
         step = Step.WAIT_11
         ConnectionKeepAlive.writer.request(CODE_BLE)
     }
 
     /**
-     * The value written back after reading [code]: `0x11` with bit 2 of value index 4 cleared, `0x3A` with value index 7 and 8 set
-     * to `DC 05`, every other value as read. Used by the connection setup and by the LifeLog setup, so both write the same bytes.
+     * The value written back after reading [code]: `0x11` with bits 2 and 3 of value index 4 cleared, `0x3A` with value index 7
+     * and 8 set to `DC 05` (supervision timeout 1500 x 10 ms), every other value as read. Used by the connection setup and by the
+     * LifeLog setup, so both write the same bytes.
      */
     fun writeBackValue(
         code: Int,
         reply: ByteArray,
     ): ByteArray {
         val b = reply.copyOf()
-        if (code == CODE_BLE && b.size >= 6) b[5] = (b[5].toInt() and 0x04.inv()).toByte()
+        if (code == CODE_BLE && b.size >= 6) b[5] = (b[5].toInt() and BLE_BYTE4_CLEAR_MASK.inv()).toByte()
         if (code == CODE_3A && b.size >= 10) {
             b[8] = 0xDC.toByte()
             b[9] = 0x05
@@ -198,7 +210,7 @@ object ConnectionSetup {
         val b = bytes(data)
         if (b.size < 6 || b[0] != CODE_BLE) return
         ConnectionKeepAlive.writer.writeAllFeatures(writeBackValue(CODE_BLE, b.map { it.toByte() }.toByteArray()))
-        ConnectionKeepAlive.log("0x11 written with bit 2 of byte 4 cleared")
+        ConnectionKeepAlive.log("0x11 written with bits 2 and 3 of byte 4 cleared")
         if (reconnectKind) {
             step = Step.WAIT_3B
             ConnectionKeepAlive.writer.request(CODE_3B)
