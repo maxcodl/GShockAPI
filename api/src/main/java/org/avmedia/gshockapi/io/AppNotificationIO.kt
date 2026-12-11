@@ -149,8 +149,9 @@ object AppNotificationIOFunctional {
 
     fun encodeNotificationPacket(data: AppNotification): ByteArray =
         buildList {
-            // Bytes 0-3: the notification id, low byte first (the watch keeps notifications in its list by id; every
-            // frame had id 0). Byte 4: 0 = add (2 = delete). Byte 5: 1 = alert. Field meaning learned from Gadgetbridge's GBX-100 behaviour; unproven on the H5600.
+            // Bytes 0-3: the notification id, low byte first (the watch keeps notifications in its list by id). Byte 4: event
+            // 0 = added (1 = changed, 2 = deleted). Byte 5 bit 0: cut in (the watch shows it at once). Byte 6: category (see
+            // NotificationType). Bytes 7-21: time "yyyyMMdd'T'HHmmss". Then app, title, subtitle, message, each with a 2-byte length.
             addAll(idBytes(data.id).toList())
             add(0x00)
             add(0x01)
@@ -161,6 +162,19 @@ object AppNotificationIOFunctional {
             addAll(writeLengthPrefixedString(data.shortText).toList())
             addAll(writeLengthPrefixedString(data.text).toList())
         }.toByteArray()
+
+    /** Byte 4 of a notification frame: 0 = added, 1 = changed, 2 = deleted. */
+    const val EVENT_DELETED: Byte = 2
+
+    /**
+     * The frame that removes notification [id] from the watch's list: id (4 bytes, low byte first), event 2 (deleted),
+     * flags 0, category 0, 15 zero date bytes, then four empty strings (2-byte length, low byte first, each 0). 30 bytes.
+     */
+    fun encodeDeletePacket(id: Int): ByteArray =
+        ByteArray(30).also {
+            idBytes(id).copyInto(it, 0)
+            it[4] = EVENT_DELETED
+        }
 }
 
 object AppNotificationIO {
@@ -184,4 +198,6 @@ object AppNotificationIO {
     fun idBytes(id: Int): ByteArray = byteArrayOf(id.toByte(), (id shr 8).toByte(), (id shr 16).toByte(), (id shr 24).toByte())
 
     fun encodeNotificationPacket(data: AppNotification): ByteArray = AppNotificationIOFunctional.encodeNotificationPacket(data)
+
+    fun encodeDeletePacket(id: Int): ByteArray = AppNotificationIOFunctional.encodeDeletePacket(id)
 }

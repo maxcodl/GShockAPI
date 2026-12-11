@@ -103,7 +103,8 @@ object NotificationSoundCodec {
  * second language priorities; index 6 bits 1-2: off at night; index 16 bit 0: pop-up size. The app writes it only when
  * one of its own fields changes: the whole value back with index 0 = 0x31 (language) or 0x32 (off at night). A change
  * to the value the watch already has returns the frame unchanged, so nothing is written. The values' meanings are
- * not confirmed: they are shown as numbers.
+ * not confirmed: they are shown as numbers. Note: index 6 bit 0 is "off on the watch" and bit 1 "off during activity"
+ * (see [Limits]); the "off at night" reading of bits 1-2 is not confirmed.
  */
 object NotificationManagerCodec {
     const val CODE = 0x3D
@@ -154,4 +155,30 @@ object NotificationManagerCodec {
 
     val LANGUAGE_BYTES: Set<Int> = setOf(1, 2)
     val NIGHT_BYTES: Set<Int> = setOf(1, 7)
+
+    /**
+     * What the watch says about the texts it takes. Index 6 bit 0: notifications are off on the watch; bit 1: off while an
+     * activity runs. Index 7: bit n set = item n not needed (0 app name, 1 title, 2 subtitle, 3 message). Index 8-9, 10-11,
+     * 12-13, 14-15: the largest app name, title, subtitle and message in UTF-8 bytes (low byte first). A size is null when
+     * the answer is too short to hold it.
+     */
+    data class Limits(
+        val watchOff: Boolean,
+        val offDuringActivity: Boolean,
+        val appName: Int?,
+        val title: Int?,
+        val subtitle: Int?,
+        val message: Int?,
+    )
+
+    fun limits(frame: ByteArray): Limits? {
+        if (!Frame.hasIndex(frame, CODE, MIN_INDEX)) return null
+        val turning = Frame.u8(frame, 6) ?: return null
+        fun size(index: Int): Int? {
+            val low = Frame.u8(frame, index) ?: return null
+            val high = Frame.u8(frame, index + 1) ?: return null
+            return low or (high shl 8)
+        }
+        return Limits(turning and 1 != 0, turning and 2 != 0, size(8), size(10), size(12), size(14))
+    }
 }

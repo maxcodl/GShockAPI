@@ -118,6 +118,14 @@ object NotificationSender {
             outcome
         }
 
+    /** Removes notification [id] (one sent before) from the watch's list: the delete frame, inverted, sent like a text. */
+    fun delete(id: Int): Deferred<Outcome> =
+        send(
+            org.avmedia.gshockapi.io.AppNotificationIO.xorEncodeBuffer(
+                org.avmedia.gshockapi.io.AppNotificationIO.encodeDeletePacket(id),
+            ),
+        )
+
     private suspend fun waitUntilReady(): Boolean {
         val deadline = System.currentTimeMillis() + holdTimeoutMs.coerceAtLeast(0L)
         while (busy() || !NotificationGate.allowed()) {

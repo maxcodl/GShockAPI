@@ -2,6 +2,12 @@ package org.avmedia.gshockapi
 
 import androidx.annotation.Keep
 
+/**
+ * The category byte (frame byte 6). What the watch reads for each value: 0 other, 1 incoming call, 2 missed call,
+ * 3 voicemail, 4 social/chat, 5 schedule and alarm, 6 e-mail (7 news, 8 health, 9 business, 10 location,
+ * 11 entertainment, 12 condition, 13 advertisement have no entry here). The names are kept for compatibility:
+ * use [PHONE_CALL_URGENT] for a ringing call and [EMAIL_SMS] for e-mail; [EMAIL] (3) shows as voicemail.
+ */
 @Keep
 enum class NotificationType(val value: Int) {
     GENERIC(0),
@@ -51,16 +57,21 @@ data class AppNotification(
             )
         }
 
-        private fun truncateUtf8Bytes(
+        /** [input] cut to at most [maxBytes] UTF-8 bytes at a character boundary (a cut inside a character would add a replacement mark). */
+        internal fun truncateUtf8Bytes(
             input: String,
             maxBytes: Int,
         ): String {
-            val bytes = input.encodeToByteArray()
-            return if (bytes.size <= maxBytes) {
-                input
-            } else {
-                bytes.copyOf(maxBytes).toString(Charsets.UTF_8)
+            if (input.encodeToByteArray().size <= maxBytes) return input
+            val out = StringBuilder()
+            var used = 0
+            for (cp in input.codePoints().toArray()) {
+                val n = String(Character.toChars(cp)).encodeToByteArray().size
+                if (used + n > maxBytes) break
+                out.appendCodePoint(cp)
+                used += n
             }
+            return out.toString()
         }
 
         private fun adjustTextLength(
@@ -73,7 +84,7 @@ data class AppNotification(
 
             return if (totalBytes > MAX_COMBINED_BYTES) {
                 val allowedTextBytes = (MAX_COMBINED_BYTES - shortTextBytes.size).coerceAtLeast(0)
-                textBytes.copyOf(allowedTextBytes).toString(Charsets.UTF_8)
+                truncateUtf8Bytes(text, allowedTextBytes)
             } else {
                 text
             }
