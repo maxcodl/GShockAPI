@@ -71,5 +71,23 @@ class MoveGbd200ModsTest {
         assertNotNull(v)
         assertEquals(MoveSettingCodecs.WatchVersion(0x23, 0x07, 0x03, 0x03, 0x17), v)
         assertNull(MoveSettingCodecs.parseWatchVersion(hex("20 23 07")))
+        assertEquals(
+            listOf(
+                Triple("DST rule", "DSTRULE", "23"), Triple("DST ID", "DSTID", "07"), Triple("Factory version", "M 1FACT", "03"),
+                Triple("Watch ROM / BLE ID", "M 1ROM / ID", "03"), Triple("BLE firmware version", "VER", "17"),
+            ),
+            v!!.labelled(),
+        )
+    }
+
+    @Test
+    fun runFaceFieldNames() {
+        // The live frame's places, as the watch's run pages show them.
+        val names = MoveSettingCodecs.parseRunFace(hex("3E 00 01 02 03 04 05 07 00 09"))!!.map { MoveSettingCodecs.runFaceFieldName(it) }
+        assertEquals(listOf("Split time", "Distance", "Pace", "Lap time", "Lap distance", "Lap pace", "Speed", "Split time", "Calories"), names)
+        assertEquals(MoveSettingCodecs.RUN_FACE_VALUES.toSet(), MoveSettingCodecs.RUN_FACE_FIELD_NAMES.keys)
+        assertEquals(setOf(6, 8), MoveSettingCodecs.RUN_FACE_UNVERIFIED)
+        assertTrue(MoveSettingCodecs.RUN_FACE_UNVERIFIED.all { MoveSettingCodecs.runFaceFieldName(it).endsWith("?)") })
+        assertEquals("Field 12", MoveSettingCodecs.runFaceFieldName(12))
     }
 }

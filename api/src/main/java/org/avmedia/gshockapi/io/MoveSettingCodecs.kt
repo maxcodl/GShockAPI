@@ -330,6 +330,29 @@ object MoveSettingCodecs {
     /** Field numbers seen on the watch (0..9); anything else is not written. */
     val RUN_FACE_VALUES: IntRange = 0..9
 
+    /**
+     * What each field value shows on the GBD-200 run screens, read off the watch's own pages. 6 and 8 were not seen on the
+     * watch yet: their names are a guess (unverified) and carry a question mark.
+     */
+    val RUN_FACE_FIELD_NAMES: Map<Int, String> = mapOf(
+        0 to "Split time",
+        1 to "Distance",
+        2 to "Pace",
+        3 to "Lap time",
+        4 to "Lap distance",
+        5 to "Lap pace",
+        6 to "6 (Avg. pace?)",
+        7 to "Speed",
+        8 to "8 (Avg. speed?)",
+        9 to "Calories",
+    )
+
+    /** Field values whose name is not confirmed on the watch yet. */
+    val RUN_FACE_UNVERIFIED: Set<Int> = setOf(6, 8)
+
+    /** The name of field [value], or "Field N" for a value outside the known list. */
+    fun runFaceFieldName(value: Int): String = RUN_FACE_FIELD_NAMES[value] ?: "Field $value"
+
     /** The 9 slot bytes of a `3E` frame, or null when it is too short. */
     fun parseRunFace(frame: ByteArray): List<Int>? {
         if (frame.size < 1 + RUN_FACE_SLOTS || (frame[0].toInt() and 0xFF) != RUN_FACE_CODE) return null
@@ -361,7 +384,16 @@ object MoveSettingCodecs {
         val moduleFactory: Int,
         val moduleRom: Int,
         val bleVersion: Int,
-    )
+    ) {
+        /** Label, the watch screen's own name, and the value in hex, in frame order (bytes 1, 2, 4, 12, 13). */
+        fun labelled(): List<Triple<String, String, String>> = listOf(
+            Triple("DST rule", "DSTRULE", dstRule),
+            Triple("DST ID", "DSTID", dstId),
+            Triple("Factory version", "M 1FACT", moduleFactory),
+            Triple("Watch ROM / BLE ID", "M 1ROM / ID", moduleRom),
+            Triple("BLE firmware version", "VER", bleVersion),
+        ).map { (label, watch, v) -> Triple(label, watch, "%02X".format(v)) }
+    }
 
     /** Frame bytes 1, 2, 4, 12, 13; null when the frame is too short. */
     fun parseWatchVersion(frame: ByteArray): WatchVersion? {
