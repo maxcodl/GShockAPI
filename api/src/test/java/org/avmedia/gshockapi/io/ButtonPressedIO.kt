@@ -76,6 +76,34 @@ object ButtonPressedIOFunctional {
             .getOrNull()
             ?.takeIf { it.size >= 19 }
             ?.get(8)
+
+    /**
+     * Pure: a readable name for the kind-of-connection byte (class 0x10, byte 8; byte 7 of the value after the class).
+     * 0-8 and 17 are part-time links (the watch connects, does its job, drops the link); 9-14 are the same reasons on a
+     * watch that keeps the link ("always connect"). 128 is the first link after a watch BLE firmware update.
+     */
+    fun connectionKindName(kind: Int?): String =
+        when (kind) {
+            null -> "unknown"
+            0 -> "pairing"
+            1 -> "reconnect"
+            2 -> "find phone"
+            3 -> "auto time sync"
+            4 -> "get time"
+            5 -> "reconnect, settings return"
+            6 -> "stopwatch data"
+            7 -> "location indicator"
+            8 -> "mission log"
+            9 -> "pairing, always connect"
+            10 -> "reconnect, always connect"
+            11 -> "find phone, always connect"
+            12 -> "get time, always connect"
+            13 -> "watch woke from sleep, always connect"
+            14 -> "watch back after link loss, always connect"
+            17 -> "fish log"
+            128 -> "reconnect after BLE update"
+            else -> "not known ($kind)"
+        }
 }
 
 // ============================================================================
@@ -185,7 +213,8 @@ object ButtonPressedIO {
                         label = "Watch button 0x10 -> ${button.name}",
                         hex = data,
                         success = button != IO.WatchButton.INVALID,
-                        detail = "Connection kind byte[8]=${kind?.let { "$it (0x%02X)".format(it) } ?: "?"}",
+                        detail = "Connection kind byte[8]=${kind?.let { "$it (0x%02X)".format(it) } ?: "?"}: " +
+                            ButtonPressedIOFunctional.connectionKindName(kind),
                     )
                     answer = Answer(button, clock())
                     synchronized(this) {
