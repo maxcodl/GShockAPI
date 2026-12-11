@@ -283,6 +283,93 @@ object MoveSettingCodecs {
         return Frame.withBytes(frame, mapOf(10 to Frame.bits(b10, 0x40, on)))
     }
 
+    // ---- Workout / interval timer names (0x44 + index) ----
+
+    const val TIMER_NAME_CODE: Int = 0x44
+
+    /** The only timer indices the watch answers properly; 0 and 6+ return garbage, so they are never sent. */
+    val TIMER_NAME_INDICES: IntRange = 1..5
+
+    /** Name bytes after `44 <index>` in the 20-byte frame. */
+    const val TIMER_NAME_MAX_LEN: Int = 18
+
+    /** Read request `44 <index>`; null for an index outside [TIMER_NAME_INDICES]. */
+    fun timerNameRequest(index: Int): ByteArray? =
+        if (index in TIMER_NAME_INDICES) byteArrayOf(TIMER_NAME_CODE.toByte(), index.toByte()) else null
+
+    /** The name in a `44 <index> <18 bytes, zero padded>` frame, or null when the frame is not for [index]. */
+    fun parseTimerName(frame: ByteArray, index: Int): String? {
+        if (index !in TIMER_NAME_INDICES || frame.size < 3) return null
+        if ((frame[0].toInt() and 0xFF) != TIMER_NAME_CODE || (frame[1].toInt() and 0xFF) != index) return null
+        val bytes = frame.copyOfRange(2, minOf(frame.size, 2 + TIMER_NAME_MAX_LEN))
+        val end = bytes.indexOf(0).let { if (it < 0) bytes.size else it }
+        return String(bytes, 0, end, Charsets.US_ASCII)
+    }
+
+    /** Upper case, only A-Z 0-9 space _ - . (what the watch font shows), at most [TIMER_NAME_MAX_LEN] characters. */
+    fun cleanTimerName(name: String): String =
+        name.uppercase().filter { it in 'A'..'Z' || it in '0'..'9' || it in " _-." }.take(TIMER_NAME_MAX_LEN)
+
+    /** Write frame `44 <index> <name, zero padded to 18>`; null for a bad index or a name that cleans to empty. */
+    fun encodeTimerName(index: Int, name: String): ByteArray? {
+        if (index !in TIMER_NAME_INDICES) return null
+        val clean = cleanTimerName(name).trim()
+        if (clean.isEmpty()) return null
+        val out = ByteArray(2 + TIMER_NAME_MAX_LEN)
+        out[0] = TIMER_NAME_CODE.toByte()
+        out[1] = index.toByte()
+        clean.toByteArray(Charsets.US_ASCII).copyInto(out, 2)
+        return out
+    }
+
+    // ---- Run mode face (0x3E): 9 data-field slots ----
+
+    const val RUN_FACE_CODE: Int = 0x3E
+    const val RUN_FACE_SLOTS: Int = 9
+
+    /** Field numbers seen on the watch (0..9); anything else is not written. */
+    val RUN_FACE_VALUES: IntRange = 0..9
+
+    /** The 9 slot bytes of a `3E` frame, or null when it is too short. */
+    fun parseRunFace(frame: ByteArray): List<Int>? {
+        if (frame.size < 1 + RUN_FACE_SLOTS || (frame[0].toInt() and 0xFF) != RUN_FACE_CODE) return null
+        return (1..RUN_FACE_SLOTS).map { frame[it].toInt() and 0xFF }
+    }
+
+    /** Sets slot [slot] (0-based) to [value]; null for a bad slot, a value outside [RUN_FACE_VALUES] or a short frame. */
+    fun withRunFaceSlot(frame: ByteArray, slot: Int, value: Int): ByteArray? {
+        if (parseRunFace(frame) == null || slot !in 0 until RUN_FACE_SLOTS || value !in RUN_FACE_VALUES) return null
+        return frame.copyOf().also { it[1 + slot] = value.toByte() }
+    }
+
+    // ---- Find watch (0x01 immediate alert) ----
+
+    const val IMMEDIATE_ALERT_CODE: Int = 0x01
+
+    /** `01 02` makes the watch ring, `01 00` stops it. */
+    fun encodeFindWatch(ring: Boolean): ByteArray =
+        byteArrayOf(IMMEDIATE_ALERT_CODE.toByte(), if (ring) 0x02 else 0x00)
+
+    // ---- Version information (0x20) ----
+
+    const val VERSION_CODE: Int = 0x20
+
+    /** Fields of the `0x20` answer, named as the watch's own version screen names them. */
+    data class WatchVersion(
+        val dstRule: Int,
+        val dstId: Int,
+        val moduleFactory: Int,
+        val moduleRom: Int,
+        val bleVersion: Int,
+    )
+
+    /** Frame bytes 1, 2, 4, 12, 13; null when the frame is too short. */
+    fun parseWatchVersion(frame: ByteArray): WatchVersion? {
+        if (frame.size < 14 || (frame[0].toInt() and 0xFF) != VERSION_CODE) return null
+        fun u(i: Int) = frame[i].toInt() and 0xFF
+        return WatchVersion(dstRule = u(1), dstId = u(2), moduleFactory = u(4), moduleRom = u(12), bleVersion = u(13))
+    }
+
     val BLE_FLAG_BYTE_2: Set<Int> = setOf(2)
     val BLE_FLAG_BYTE_5: Set<Int> = setOf(5)
     val BLE_FLAG_BYTE_11: Set<Int> = setOf(11)
