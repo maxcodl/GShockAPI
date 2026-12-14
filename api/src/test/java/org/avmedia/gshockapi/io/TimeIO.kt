@@ -229,6 +229,7 @@ object TimeIO {
      * This function is internally called by [set] to initialize some values.
      */
     private suspend fun initializeForSettingTime() {
+        // No 21 00 01 / 21 01 01 wrap (Skuare's CLOCKS_UPDATE_SESSION): the GBD-200 rejects 21 01 01 (GATT 129), tried 2026-12-14.
         writeDST()
         writeDSTForWorldCities()
         if (WatchInfo.hasWorldCities) {
