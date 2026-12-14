@@ -36,6 +36,9 @@ object ErrorIO {
     fun onReceived(data: String) {
         state = state.copy(error = data)
         Timber.d("ErrorIO: onReceived: $data")
+        // Reply layout FF <error> <failed command> (from Skuare's WatchErrorPacket).
+        val parts = data.trim().split(" ")
+        if (parts.size >= 3) Timber.w("Watch refused command 0x${parts[2]} (error 0x${parts[1]})")
 
         if (data.contains("81 13")) {
             SettingsIO.onRunError()
