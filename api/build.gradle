@@ -7,7 +7,8 @@ plugins {
 }
 
 // Published by JitPack from a git tag: com.github.maxcodl:GShockAPI:<tag>.
-def libraryVersion = "2.1.0"
+// JitPack sets VERSION to the tag it builds; the release workflow tags each push to main (2.1.1, 2.1.2, ...).
+def libraryVersion = System.getenv("VERSION") ?: "2.1.0"
 
 ktlint {
     android = true

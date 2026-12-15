@@ -24,6 +24,10 @@ interface SettingLink {
 
     /** A full packet; true when the watch confirmed the write. */
     suspend fun sendChecked(bytes: ByteArray): Boolean
+
+    /** [sendChecked] with the GATT status of a write the watch refused. */
+    suspend fun sendResult(bytes: ByteArray): org.avmedia.gshockapi.casio.WriteResult =
+        org.avmedia.gshockapi.casio.WriteResult(sendChecked(bytes))
 }
 
 internal object AndroidSettingLink : SettingLink {
@@ -32,6 +36,8 @@ internal object AndroidSettingLink : SettingLink {
     override fun sendPacket(packet: IntArray) = IO.writeCmd(GetSetMode.SET, Utils.byteArrayOfIntArray(packet))
 
     override suspend fun sendChecked(bytes: ByteArray): Boolean = IO.writeChecked(GetSetMode.SET, bytes)
+
+    override suspend fun sendResult(bytes: ByteArray): org.avmedia.gshockapi.casio.WriteResult = IO.writeResult(GetSetMode.SET, bytes)
 }
 
 /**
@@ -57,9 +63,11 @@ object RawSettingIO {
 
     // Seams for unit tests (a fake watch); production values below.
     @Volatile var link: SettingLink = AndroidSettingLink
-    var tryTimeoutMs = 3_000L
+    var tryTimeoutMs = READ_TIMEOUT_MS
     var retryBaseDelayMs = 0L
-    var settleMs = 0L
+
+    // The BLE write callback can precede the watch applying the setting; allow it to settle before read-back.
+    var settleMs = 1_000L
 
     /** The result of [read]: the [frame] (code first), or the plain-words [failure]. */
     class Reply(val frame: ByteArray?, val failure: String?)
@@ -83,8 +91,8 @@ object RawSettingIO {
     /** The default check of a code read: the answer is longer than the code and, for `3D 30`, names the same sub-request. */
     private fun answersRequest(
         request: ByteArray,
-        frame: IntArray,
-    ): Boolean = frame.size > 1 && (request.size < 2 || frame[1] == (request[1].toInt() and 0xFF))
+        frame: ByteArray,
+    ): Boolean = frame.size > 1 && (request.size < 2 || frame[1] == request[1])
 
     /** Reads packet [code] from the watch; throws after [tries] unanswered or refused tries. */
     suspend fun request(
@@ -128,7 +136,7 @@ object RawSettingIO {
     /** The answer to the default request of [code] as frame bytes (code first), or null; [read] says why. */
     suspend fun readFrame(code: Int): ByteArray? {
         val request = requestFor(code)
-        return read(request, READ_TIMEOUT_MS) { answersRequest(request, it.map { b -> b.toInt() and 0xFF }.toIntArray()) }.frame
+        return read(request, READ_TIMEOUT_MS) { answersRequest(request, it) }.frame
     }
 
     private suspend fun attempt(
@@ -235,10 +243,19 @@ object RawSettingIO {
             read = read,
             write = { frame ->
                 Timber.i("RawSettingIO write: ${frame.toHex()}")
-                if (!link.sendChecked(frame)) throw WriteNotConfirmed("no write result")
+                val result = link.sendResult(frame)
+                if (!result.ok) throw WriteNotConfirmed(writeWords(result), result.status)
             },
             settle = { delay(settleMs) },
         )
+
+    /** How a checked write ended, for the log: "confirmed", "write refused (status 3)" or "no write result". */
+    fun writeWords(result: org.avmedia.gshockapi.casio.WriteResult): String =
+        when {
+            result.ok -> "confirmed"
+            result.status != null -> "write refused (status ${result.status})"
+            else -> "no write result"
+        }
 
     /** Runs [block] holding the per-code lock of [modifySafe] (for packets read through another IO). */
     suspend fun <T> withLock(

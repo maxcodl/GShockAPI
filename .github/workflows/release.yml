@@ -1,0 +1,68 @@
+name: Release library
+
+# Every push to main that changes the library: run the tests, tag the next patch version, make a GitHub release
+# and have JitPack build it. The app's release build then uses the newest release (com.github.maxcodl:GShockAPI).
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'api/**'
+      - 'build.gradle'
+      - 'settings.gradle'
+      - 'gradle/**'
+      - 'jitpack.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: library-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Test
+        run: ./gradlew :api:testDebugUnitTest
+
+      - name: Next version
+        id: ver
+        run: |
+          last=$(git tag --list '[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n1)
+          last=${last:-2.1.0}
+          next="${last%.*}.$(( ${last##*.} + 1 ))"
+          echo "Last $last, next $next"
+          echo "next=$next" >> "$GITHUB_OUTPUT"
+
+      - name: Tag and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git tag "${{ steps.ver.outputs.next }}"
+          git push origin "${{ steps.ver.outputs.next }}"
+          gh release create "${{ steps.ver.outputs.next }}" --title "${{ steps.ver.outputs.next }}" --generate-notes
+
+      # The first request makes JitPack build the tag; wait until the pom is there (up to 15 minutes).
+      - name: Build on JitPack
+        run: |
+          url="https://jitpack.io/com/github/${{ github.repository_owner }}/GShockAPI/${{ steps.ver.outputs.next }}/GShockAPI-${{ steps.ver.outputs.next }}.pom"
+          for i in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 120 "$url")
+            echo "try $i: $code"
+            [ "$code" = "200" ] && exit 0
+            sleep 30
+          done
+          echo "JitPack did not build ${{ steps.ver.outputs.next }}:"
+          curl -s "https://jitpack.io/com/github/${{ github.repository_owner }}/GShockAPI/${{ steps.ver.outputs.next }}/build.log" | tail -40
+          exit 1
