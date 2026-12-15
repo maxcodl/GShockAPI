@@ -291,7 +291,10 @@ object MoveSettingCodecs {
     val TIMER_NAME_INDICES: IntRange = 1..5
 
     /** Name bytes after `44 <index>` in the 20-byte frame. */
-    const val TIMER_NAME_MAX_LEN: Int = 18
+    const val TIMER_NAME_FIELD_LEN: Int = 18
+
+    /** The longest name the watch shows. */
+    const val TIMER_NAME_MAX_LEN: Int = 14
 
     /** Read request `44 <index>`; null for an index outside [TIMER_NAME_INDICES]. */
     fun timerNameRequest(index: Int): ByteArray? =
@@ -301,21 +304,24 @@ object MoveSettingCodecs {
     fun parseTimerName(frame: ByteArray, index: Int): String? {
         if (index !in TIMER_NAME_INDICES || frame.size < 3) return null
         if ((frame[0].toInt() and 0xFF) != TIMER_NAME_CODE || (frame[1].toInt() and 0xFF) != index) return null
-        val bytes = frame.copyOfRange(2, minOf(frame.size, 2 + TIMER_NAME_MAX_LEN))
+        val bytes = frame.copyOfRange(2, minOf(frame.size, 2 + TIMER_NAME_FIELD_LEN))
         val end = bytes.indexOf(0).let { if (it < 0) bytes.size else it }
         return String(bytes, 0, end, Charsets.US_ASCII)
     }
 
-    /** Upper case, only A-Z 0-9 space _ - . (what the watch font shows), at most [TIMER_NAME_MAX_LEN] characters. */
+    /** Characters the watch takes besides A-Z and 0-9 (no lower case, no space: a space becomes _). */
+    const val TIMER_NAME_SYMBOLS: String = "/+-_!?&"
+
+    /** Upper case, space as _, only A-Z 0-9 and [TIMER_NAME_SYMBOLS], at most [TIMER_NAME_MAX_LEN] characters. */
     fun cleanTimerName(name: String): String =
-        name.uppercase().filter { it in 'A'..'Z' || it in '0'..'9' || it in " _-." }.take(TIMER_NAME_MAX_LEN)
+        name.uppercase().replace(' ', '_').filter { it in 'A'..'Z' || it in '0'..'9' || it in TIMER_NAME_SYMBOLS }.take(TIMER_NAME_MAX_LEN)
 
     /** Write frame `44 <index> <name, zero padded to 18>`; null for a bad index or a name that cleans to empty. */
     fun encodeTimerName(index: Int, name: String): ByteArray? {
         if (index !in TIMER_NAME_INDICES) return null
         val clean = cleanTimerName(name).trim()
         if (clean.isEmpty()) return null
-        val out = ByteArray(2 + TIMER_NAME_MAX_LEN)
+        val out = ByteArray(2 + TIMER_NAME_FIELD_LEN)
         out[0] = TIMER_NAME_CODE.toByte()
         out[1] = index.toByte()
         clean.toByteArray(Charsets.US_ASCII).copyInto(out, 2)
@@ -412,4 +418,108 @@ object MoveSettingCodecs {
     val BLE_PERF_BYTES: Set<Int> = setOf(6, 7, 8, 9)
     val BLE_RECONNECT_BYTES: Set<Int> = setOf(12, 13)
     val BLE_CONNECT_PERIOD_BYTES: Set<Int> = setOf(14)
+
+    // ---- Goals (0x43, GBD-200): the step goal is StepGoalCodec's; the other goals follow it ----
+
+    const val GOALS_CODE: Int = 0x43
+
+    /**
+     * The goals after the step goal, as the watch stores them (frame bytes, low byte first): daily kcal 4-5, monthly
+     * distance 6-7 (units of 100 m), monthly time 9-10 (minutes), daily distance 11-12 (units of 5 m). The watch answers
+     * 0 for daily kcal and daily distance: those are only ever written.
+     */
+    data class Goals(val dailyKcal: Int, val monthlyDistanceM: Int, val monthlyMinutes: Int, val dailyDistanceM: Int)
+
+    val GOALS_BYTES: Set<Int> = setOf(4, 5, 6, 7, 9, 10, 11, 12)
+
+    /** The goals bytes the watch answers 0 for (daily kcal, daily distance). */
+    val GOALS_WRITE_ONLY_BYTES: Set<Int> = setOf(4, 5, 11, 12)
+
+    private fun le16(frame: ByteArray, i: Int) = (frame[i].toInt() and 0xFF) or ((frame[i + 1].toInt() and 0xFF) shl 8)
+
+    fun parseGoals(frame: ByteArray): Goals? {
+        if (frame.size < 13 || (frame[0].toInt() and 0xFF) != GOALS_CODE) return null
+        return Goals(
+            dailyKcal = le16(frame, 4),
+            monthlyDistanceM = le16(frame, 6) * 100,
+            monthlyMinutes = le16(frame, 9),
+            dailyDistanceM = le16(frame, 11) * 5,
+        )
+    }
+
+    /** [frame] with [goals] in it (values clamped to what the fields hold); null when the frame is not a goals frame. */
+    fun withGoals(frame: ByteArray, goals: Goals): ByteArray? {
+        if (parseGoals(frame) == null) return null
+        val out = frame.copyOf()
+        fun put(i: Int, v: Int) {
+            val c = v.coerceIn(0, 0xFFFF)
+            out[i] = (c and 0xFF).toByte()
+            out[i + 1] = ((c shr 8) and 0xFF).toByte()
+        }
+        put(4, goals.dailyKcal)
+        put(6, goals.monthlyDistanceM / 100)
+        put(9, goals.monthlyMinutes)
+        put(11, goals.dailyDistanceM / 5)
+        return out
+    }
+
+    // ---- Interval timer (0x2A, GBD-200): repeat count + 5 steps, named by 0x44 ----
+
+    const val INTERVAL_TIMER_CODE: Int = 0x2A
+    const val INTERVAL_STEPS: Int = 5
+    val INTERVAL_REPEAT: IntRange = 1..20
+
+    /** Longest step: 60 minutes. A step of 0 is skipped by the watch. */
+    const val INTERVAL_STEP_MAX_SEC: Int = 3600
+
+    /** [repeat] rounds of [stepSeconds] (5 values, 0 = skipped step). */
+    data class IntervalTimer(val repeat: Int, val stepSeconds: List<Int>)
+
+    val INTERVAL_TIMER_BYTES: Set<Int> = (1..16).toSet()
+
+    private fun fromBcd(b: Byte): Int = ((b.toInt() shr 4) and 0x0F) * 10 + (b.toInt() and 0x0F)
+
+    private fun toBcd(v: Int): Byte = (((v / 10) shl 4) or (v % 10)).toByte()
+
+    /** `2A <repeat, binary> 5 × (seconds BCD, minutes BCD, 00)`. */
+    fun parseIntervalTimer(frame: ByteArray): IntervalTimer? {
+        if (frame.size < 2 + INTERVAL_STEPS * 3 || (frame[0].toInt() and 0xFF) != INTERVAL_TIMER_CODE) return null
+        val steps = (0 until INTERVAL_STEPS).map { i -> fromBcd(frame[3 + i * 3]) * 60 + fromBcd(frame[2 + i * 3]) }
+        return IntervalTimer(frame[1].toInt() and 0xFF, steps)
+    }
+
+    fun encodeIntervalTimer(timer: IntervalTimer): ByteArray? {
+        if (timer.repeat !in INTERVAL_REPEAT || timer.stepSeconds.size != INTERVAL_STEPS) return null
+        if (timer.stepSeconds.any { it !in 0..INTERVAL_STEP_MAX_SEC }) return null
+        val out = ByteArray(2 + INTERVAL_STEPS * 3)
+        out[0] = INTERVAL_TIMER_CODE.toByte()
+        out[1] = timer.repeat.toByte()
+        timer.stepSeconds.forEachIndexed { i, s ->
+            out[2 + i * 3] = toBcd(s % 60)
+            out[3 + i * 3] = toBcd(s / 60)
+        }
+        return out
+    }
+
+    // ---- Rewrite step counts (0x4D, write only) ----
+
+    const val REWRITE_STEPS_CODE: Int = 0x4D
+    const val REWRITE_STEPS_DAYS: Int = 8
+    const val REWRITE_STEPS_MAX: Int = 99_999
+
+    /**
+     * The step counts of today and the 7 days before ([steps], today first, missing days 0), as the watch takes them:
+     * two frames `4D 00 <days 0-3>` and `4D 01 <days 4-7>`, each day 4 bytes low byte first, clamped to 0..99 999.
+     * This replaces the watch's own counts (its 7-day screen and today's total).
+     */
+    fun encodeRewriteSteps(steps: List<Int>): List<ByteArray> {
+        val data = ByteArray(REWRITE_STEPS_DAYS * 4)
+        steps.take(REWRITE_STEPS_DAYS).forEachIndexed { i, s ->
+            val v = s.coerceIn(0, REWRITE_STEPS_MAX)
+            for (b in 0..3) data[i * 4 + b] = ((v ushr (8 * b)) and 0xFF).toByte()
+        }
+        return (0..1).map { unit ->
+            byteArrayOf(REWRITE_STEPS_CODE.toByte(), unit.toByte()) + data.copyOfRange(unit * 16, unit * 16 + 16)
+        }
+    }
 }

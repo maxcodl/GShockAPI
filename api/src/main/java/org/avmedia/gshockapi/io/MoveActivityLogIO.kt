@@ -49,6 +49,25 @@ object MoveActivityLogIO {
     @Volatile private var stepWait: StepWait? = null
 
     /**
+     * The watch said `3D 01` (main menu entered, also ~3 s after every connection setup): it has reset its data request
+     * and bulk channels, and the next steps or workout read fails or answers late unless the phone sets them up again.
+     * The way that works: notifications of both channels off and on, one steps read (with its end), off and on again.
+     * Skipped while a transfer runs (it holds [transferMutex]).
+     */
+    suspend fun mainMenuResync() {
+        if (transferMutex.isLocked) return
+        Timber.i("MoveResync: main menu entered, setting the data channels up again")
+        resubscribeDataChannels()
+        requestStepCount()
+        resubscribeDataChannels()
+    }
+
+    private suspend fun resubscribeDataChannels() {
+        org.avmedia.gshockapi.ble.Connection.resubscribe(GetSetMode.DATA_REQUEST)
+        org.avmedia.gshockapi.ble.Connection.resubscribe(GetSetMode.CONVOY)
+    }
+
+    /**
      * Reads today's step count from a GBD-200 style Move watch. The watch answers a `00 11 00 00 00` request
      * on the bulk channel, every byte XOR 0xFF: length(2) year month day hour minute steps(4, LE) kcal(2, LE) ...;
      * the answer is length + 2 bytes and may span several notifications.

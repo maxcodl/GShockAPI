@@ -182,6 +182,9 @@ object Connection {
 
     fun isServiceSupported(handle: GetSetMode): Boolean = bleManager?.isServiceSupported(handle) == true
 
+    /** Turns the notifications of [handle] off and on again (see [GShock.resubscribe]); false without a link. */
+    suspend fun resubscribe(handle: GetSetMode): Boolean = bleManager?.resubscribe(handle) ?: false
+
     /**
      * Whether this link lists the characteristic for [handle]: null while it is not known (no link yet, or between a drop
      * and the next service discovery of an always-connected watch), so a caller does not take "not discovered yet" for

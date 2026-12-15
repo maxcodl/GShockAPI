@@ -44,9 +44,19 @@ class MoveGbd200ModsTest {
 
     @Test
     fun timerNameIsCleanedAndCut() {
-        assertEquals("RUN 5K", MoveSettingCodecs.cleanTimerName("Run 5k!é"))
-        assertEquals(18, MoveSettingCodecs.cleanTimerName("A".repeat(30)).length)
-        assertNull(MoveSettingCodecs.encodeTimerName(3, "!!!"))
+        // The watch takes A-Z 0-9 / + - _ ! ? & only, a space becomes _, at most 14 shown.
+        assertEquals("RUN_5K!", MoveSettingCodecs.cleanTimerName("Run 5k!é."))
+        assertEquals("A/B+C?&", MoveSettingCodecs.cleanTimerName("a/b+c?&"))
+        assertEquals(14, MoveSettingCodecs.cleanTimerName("A".repeat(30)).length)
+        assertNull(MoveSettingCodecs.encodeTimerName(3, "..."))
+        assertEquals(20, MoveSettingCodecs.encodeTimerName(3, "A".repeat(30))!!.size)
+    }
+
+    @Test
+    fun mainMenuFrameIsOnlyTheWatchsOwn() {
+        org.junit.Assert.assertTrue(org.avmedia.gshockapi.protocols.MoveProtocol.isMainMenu("3D 01 00 00"))
+        org.junit.Assert.assertFalse(org.avmedia.gshockapi.protocols.MoveProtocol.isMainMenu("3D 30 01 00"))
+        org.junit.Assert.assertFalse(org.avmedia.gshockapi.protocols.MoveProtocol.isMainMenu("3D 10"))
     }
 
     @Test

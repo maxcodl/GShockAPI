@@ -104,6 +104,9 @@ interface GShock {
 
     /** True once this link's characteristics are discovered; false while the link is away (between a drop and the next discovery). */
     fun servicesKnown(): Boolean = true
+
+    /** Turns the notifications of [handle]'s characteristic off and on again; true when both were done. */
+    suspend fun resubscribe(handle: GetSetMode): Boolean = false
 }
 
 class IGShockManager(
@@ -607,5 +610,31 @@ private class GShockManagerImpl(
             disconnect()
             false
         }
+    }
+
+    override suspend fun resubscribe(handle: GetSetMode): Boolean {
+        val char = when (handle) {
+            GetSetMode.DATA_REQUEST -> writeCharacteristicHolderDataRequest
+            GetSetMode.CONVOY -> writeCharacteristicHolderConvoy
+            GetSetMode.SET -> writeCharacteristicHolder
+            GetSetMode.SP_DATA -> writeCharacteristicHolderSPData
+            else -> null
+        } ?: return false
+        suspend fun step(off: Boolean): Boolean {
+            val finished = CompletableDeferred<Boolean>()
+            (if (off) disableNotifications(char) else enableNotifications(char))
+                .done { finished.complete(true) }
+                .fail { _, status ->
+                    Timber.w("${if (off) "Disabling" else "Enabling"} notifications of ${char.uuid} failed: $status")
+                    finished.complete(false)
+                }
+                .invalid { finished.complete(false) }
+                .enqueue()
+            return withTimeoutOrNull(CommandTable.REQUEST_TIMEOUT_MS) { finished.await() } ?: false
+        }
+        // Always turn them back on, even when turning them off failed.
+        val off = step(off = true)
+        val on = step(off = false)
+        return off && on
     }
 }

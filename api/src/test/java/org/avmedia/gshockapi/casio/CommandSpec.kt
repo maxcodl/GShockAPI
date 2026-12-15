@@ -166,6 +166,8 @@ object CommandTable {
             CommandSpec(0x49, "connection check", write = WriteSpec(), unsolicited = true),
             rw(0x4A, "mode customize 2"),
             rw(0x4C, "synchronous buzzer"),
+            // Two frames 4D 00 / 4D 01 (8 days of steps); the watch refuses a read of it.
+            writeOnly(0x4D, "rewrite step count data"),
             rw(0x4E, "activity value", ReadSpec(options = ONE, matchOptions = 1), back = CHECKED),
             rw(0x4F, "physical settings", ReadSpec(minValue = 9), back = CHECKED),
             rw(0x50, "setting 50 (smart alarm)", ReadSpec(minValue = 4), back = CHECKED),
