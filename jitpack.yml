@@ -3,3 +3,7 @@ jdk:
 
 before_install:
   - sdk use java 21-open
+
+# Only the library: the sample app in this repo is not published.
+install:
+  - ./gradlew :api:publishReleasePublicationToMavenLocal

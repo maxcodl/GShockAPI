@@ -3,7 +3,11 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.dokka") version "2.2.0"
     id("org.jlleitschuh.gradle.ktlint") version "12.1.2"
+    id("maven-publish")
 }
+
+// Published by JitPack from a git tag: com.github.maxcodl:GShockAPI:<tag>.
+def libraryVersion = "2.1.0"
 
 ktlint {
     android = true
@@ -48,6 +52,24 @@ android {
     }
     testOptions {
         targetSdk 36
+    }
+    publishing {
+        singleVariant("release") {
+            withSourcesJar()
+        }
+    }
+}
+
+afterEvaluate {
+    publishing {
+        publications {
+            release(MavenPublication) {
+                from components.release
+                groupId = "com.github.maxcodl"
+                artifactId = "GShockAPI"
+                version = libraryVersion
+            }
+        }
     }
 }
 
