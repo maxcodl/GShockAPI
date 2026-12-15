@@ -16,8 +16,8 @@ class Gbd200TimeLayoutTest {
         val info = WatchInfo.infoFor("CASIO GBD-200")
         assertEquals(1, info.dstCount)
         assertEquals(1, info.worldCitiesCount)
-        // 0x15 holds alarm 1 (4 bytes), 0x16 holds alarms 2..5 (16 bytes).
-        assertEquals(5, info.alarmCount)
+        // The watch's alarm mode shows 4 alarms: 0x15 holds alarm 1, 0x16 the others.
+        assertEquals(4, info.alarmCount)
     }
 
     @Test

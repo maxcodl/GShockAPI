@@ -497,6 +497,8 @@ data object WatchInfo {
             ),
             ModelInfo(
                 model = WatchModel.GBD_200,
+                // The watch's alarm mode has 4 alarms.
+                alarmCount = 4,
                 hasAutoLight = true,
                 hasReminders = false,
                 // Two clocks: slot 0 = home, slot 1 = the single world-time city. Both share one 0x1D frame
