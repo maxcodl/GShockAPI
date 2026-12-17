@@ -121,6 +121,28 @@ object AlarmsIOFunctional {
         }
 
     /**
+     * Keeps the second byte of every 4-byte alarm entry as the watch last reported it.
+     * Only the flag, hour and minute are ours to change; some watches refuse a write whose
+     * second byte differs from what they hold. A frame shorter than the read one is filled up with the read
+     * bytes, so slots the phone does not show are written back unchanged. Returns [frame] unchanged if [read]
+     * is a different command or shorter.
+     */
+    fun keepReadBytes(
+        frame: ByteArray,
+        read: ByteArray?,
+    ): ByteArray {
+        if (read == null || read.size < frame.size || frame.isEmpty() || read[0] != frame[0]) return frame
+        val out = frame.copyOf(read.size)
+        for (j in frame.size until read.size) out[j] = read[j]
+        var i = 2
+        while (i < out.size) {
+            out[i] = read[i]
+            i += 4
+        }
+        return out
+    }
+
+    /**
      * Pure validation: Checks if all alarms have been received.
      */
     fun isAlarmCountComplete(
@@ -243,7 +265,13 @@ object AlarmsIO {
         }
     }
 
+    /** Last raw alarm frames read from the watch, by opcode; used to keep bytes we do not change. */
+    private val lastRead = mutableMapOf<Int, ByteArray>()
+
     fun onReceived(data: String) {
+        Utils.toIntArray(data).takeIf { it.isNotEmpty() }?.let { ints ->
+            synchronized(lastRead) { lastRead[ints[0]] = Utils.byteArrayOfIntArray(ints.toIntArray()) }
+        }
         val parsedAlarms = AlarmsIOFunctional.parseReceivedAlarms(data)
         addSortedReceivedAlarms(parsedAlarms.toTypedArray())
 
@@ -276,7 +304,10 @@ object AlarmsIO {
             .onSuccess { commands ->
                 commands.forEach { action ->
                     when (action) {
-                        is BLEAction.Write -> IO.writeCmd(action.mode, action.data)
+                        is BLEAction.Write -> {
+                            val read = action.data.firstOrNull()?.let { synchronized(lastRead) { lastRead[it.toInt() and 0xff] } }
+                            IO.writeCmd(action.mode, AlarmsIOFunctional.keepReadBytes(action.data, read))
+                        }
                     }
                 }
             }
