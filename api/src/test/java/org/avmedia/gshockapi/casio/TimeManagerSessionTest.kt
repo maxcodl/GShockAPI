@@ -71,9 +71,9 @@ class TimeManagerSessionTest {
     }
 
     @Test
-    fun value04WritesDirectlyOrAnswers07() {
-        assertEquals(Triple(true, emptyList<Int>(), true), runWith(0x04, allowed))
-        assertEquals(Triple(false, listOf(0x07), false), runWith(0x04, keepsWatchChange))
+    fun value04IsAnswered04ThenWrittenUnlessTheWatchKeepsItsChange() {
+        assertEquals(Triple(true, listOf(0x04), true), runWith(0x04, allowed))
+        assertEquals(Triple(false, listOf(0x04), false), runWith(0x04, keepsWatchChange))
     }
 
     @Test

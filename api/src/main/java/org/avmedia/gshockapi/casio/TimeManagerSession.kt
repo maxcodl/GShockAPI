@@ -9,15 +9,16 @@ import kotlinx.coroutines.withTimeoutOrNull
  * - `00` (the watch asks for an update): read `0x28`; if the watch keeps a change made on it, `39 05`; else `39 03`,
  *   then the watch's `39 02`, then the DST, city and time frames.
  * - `02` (the watch is ready): the frames.
- * - `04` (the watch asks whether anything changed): if the watch keeps a change made on it, `39 07`; else the frames
- *   directly, without `03` / `02`.
- * The phone never sends `39 06`: on a GBD-200 it left the watch on its G-SHOCK screen and its `39 00` came 30-43 s later.
+ * - `04` (the watch asks whether anything changed): `04` back, then the frames unless the watch keeps a change made on
+ *   it. On a GBD-200, `39 07` here, or no answer, left the watch on its G-SHOCK screen; `04` back did not (unconfirmed
+ *   for `04` followed by the frames).
+ * This code does not send `39 06` (forced update): on a GBD-200 it left the watch on its G-SHOCK screen and its `39 00`
+ * came 30-43 s later.
  */
 object TimeManagerSession {
     const val CODE = 0x39
     const val WILL_UPDATE = 0x03
     const val CANNOT_UPDATE = 0x05
-    const val WATCH_KEEPS_CHANGE = 0x07
     const val WATCH_READY = 0x02
     const val NO_CHANGE_ASKED = 0x04
 
@@ -88,8 +89,8 @@ object TimeManagerSession {
                 }
                 WATCH_READY -> Unit
                 NO_CHANGE_ASKED -> {
+                    send(NO_CHANGE_ASKED)
                     if (!updateAllowed(readCondition())) {
-                        send(WATCH_KEEPS_CHANGE)
                         ConnectionKeepAlive.log("time update: the watch keeps its own home city or time, nothing written")
                         return false
                     }

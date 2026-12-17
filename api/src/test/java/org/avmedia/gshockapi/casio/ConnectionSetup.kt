@@ -328,7 +328,7 @@ object ConnectionSetup {
                 answer(4)
             } else if (!timeChangeAllowed()) {
                 ConnectionKeepAlive.log("39 04: home city differs but the watch keeps its own change")
-                answer(TimeManagerSession.WATCH_KEEPS_CHANGE)
+                answer(4)
             } else {
                 ConnectionKeepAlive.log("39 04: watch home city %d, phone %d: time update".format(watchCity, phoneCity))
                 timeUpdate()
