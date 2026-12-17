@@ -160,6 +160,15 @@ object MoveSettingCodecs {
         return Frame.withBytes(frame, mapOf(3 to next))
     }
 
+    /** Phone → watch `0x48` commands: GPS ready, GPS not available, running distance. */
+    const val RUN_LOCATION_GPS_READY: Int = 3
+    const val RUN_LOCATION_NO_GPS: Int = 4
+    const val RUN_LOCATION_DISTANCE: Int = 5
+
+    /** `0x48` running-distance packet: command 5, distance in metres (16-bit). */
+    fun encodeRunDistance(meters: Int): ByteArray =
+        encodeRunModeLocation(RUN_LOCATION_DISTANCE, meters.coerceIn(0, 0xFFFF))
+
     /** Encodes a `0x48` LocationServiceForRunMode packet (`command`, 16-bit parameter [value]). */
     fun encodeRunModeLocation(
         command: Int,
@@ -175,7 +184,7 @@ object MoveSettingCodecs {
             10,
             (value and 0xFF).toByte(),
             ((value ushr 8) and 0xFF).toByte(),
-            0x4C,
+            0x34,
             1,
             0x40,
             1,

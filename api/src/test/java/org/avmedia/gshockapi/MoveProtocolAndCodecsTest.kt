@@ -209,6 +209,11 @@ class MoveProtocolAndCodecsTest {
 
         assertNotNull(CommandTable.spec(0x1A))
         assertNotNull(CommandTable.spec(0x48))
+        // Running distance: command 5, 1500 m little-endian, fixed tail.
+        assertEquals(
+            "4805 00C8 0014 0ADC 0534 0140 0101 00DC 05".replace(" ", ""),
+            MoveSettingCodecs.encodeRunDistance(1500).joinToString("") { "%02X".format(it) },
+        )
         assertNotNull(CommandTable.spec(0x4C))
         assertEquals(4, MoveSettingCodecs.parseSynchronousBuzzerType(byteArrayOf(0x4C, 0x01, 0x04)))
         assertArrayEquals(byteArrayOf(0x4C, 0x00, 0x02), MoveSettingCodecs.encodeSynchronousBuzzerStart(2))
