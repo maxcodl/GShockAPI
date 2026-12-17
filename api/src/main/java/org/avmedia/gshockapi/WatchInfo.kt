@@ -513,7 +513,8 @@ data object WatchInfo {
                 vibrate = false, settingsSize = 12,
                 chimeInSettings = true,
                 findButtonUserDefined = true,
-                hasDoNotDisturb = true,
+                // 0x13 readback drops byte 1 bit 0x40 (do not disturb) and byte 4 (date format): neither is kept, 2026-12-17.
+                hasDoNotDisturb = false, hasDateFormat = false,
                 hasStepCounter = true,
                 // Raw battery byte is a step 0..6 (a new watch reported 6), not the 9..19 of the other GBD watches.
                 hasBatteryLevel = true, batteryLevelLowerLimit = 0, batteryLevelUpperLimit = 6,
