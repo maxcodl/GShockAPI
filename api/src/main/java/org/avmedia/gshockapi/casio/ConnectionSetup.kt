@@ -54,7 +54,7 @@ object ConnectionSetup {
      */
     @Volatile var timeWriter: () -> Unit = {
         CoroutineScope(Dispatchers.IO).launch {
-            runCatching { org.avmedia.gshockapi.io.TimeIO.set() }
+            runCatching { org.avmedia.gshockapi.io.TimeIO.set(inExchange = true) }
                 .onFailure { ConnectionKeepAlive.log("time write failed: ${it.message}") }
         }
     }
@@ -293,15 +293,46 @@ object ConnectionSetup {
 
     /** The watch's `39` value (read at setup, and whenever it notifies again). Kinds 13 and 14 only. */
     fun on39(data: String) {
-        if (!selfConnect || busy()) return
         val value = bytes(data).getOrNull(1) ?: return
+        if (TimeManagerSession.onWatchValue(value)) return
+        if (!selfConnect || busy()) return
         ConnectionKeepAlive.log("39 %02X received".format(value))
         when (value) {
             0 -> if (timeChangeAllowed()) answer(3) else answer(5)
             2 -> timeUpdate().also { step = Step.DONE }
-            4 -> answer(4) // time zone, DST and home city are taken as equal: nothing to do
+            4 -> onNoChangeAsked()
             5 -> ConnectionKeepAlive.log("39 05: the watch aborted (ignored)")
             else -> ConnectionKeepAlive.log("39 %02X: not handled".format(value))
+        }
+    }
+
+    /**
+     * Home city number the phone's time zone maps to, or null when the watch takes no city number (then `39 04` is
+     * answered with `04`). Set by the time code.
+     */
+    @Volatile var phoneHomeCityNo: () -> Int? = { org.avmedia.gshockapi.io.TimeIO.homeCityNoForSync() }
+
+    private val scope = CoroutineScope(Dispatchers.IO)
+
+    /**
+     * `39 04`: the watch asks whether anything changed. When its home city number differs from the phone's, the time,
+     * DST and city are written now (the watch takes them in this exchange); otherwise `04` = nothing to change.
+     */
+    private fun onNoChangeAsked() {
+        val phoneCity = phoneHomeCityNo() ?: return answer(4)
+        step = Step.DONE
+        scope.launch {
+            val frame = org.avmedia.gshockapi.io.RawSettingIO.read(byteArrayOf(0x1D, 0x00)).frame
+            val watchCity = TimeManagerSession.homeCityNo(frame)
+            if (watchCity == null || watchCity == phoneCity) {
+                answer(4)
+            } else if (!timeChangeAllowed()) {
+                ConnectionKeepAlive.log("39 04: home city differs but the watch keeps its own change")
+                answer(TimeManagerSession.WATCH_KEEPS_CHANGE)
+            } else {
+                ConnectionKeepAlive.log("39 04: watch home city %d, phone %d: time update".format(watchCity, phoneCity))
+                timeUpdate()
+            }
         }
     }
 

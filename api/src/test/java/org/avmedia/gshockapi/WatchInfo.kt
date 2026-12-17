@@ -497,13 +497,15 @@ data object WatchInfo {
             ),
             ModelInfo(
                 model = WatchModel.GBD_200,
-                // The watch's alarm mode has 4 alarms.
+                // 4 alarms (shown on the watch). 0x15 holds alarm 1, 0x16 holds 4 slots; the 4th 0x16 slot is not used
+                // by the watch (always reads 0) and is written back as read, so the 0x16 frame keeps its full length.
                 alarmCount = 4,
                 hasAutoLight = true,
                 hasReminders = false,
                 // Two clocks: slot 0 = home, slot 1 = the single world-time city. Both share one 0x1D frame
                 // (0x1D 00 01 ...), so only one DST watch-state frame exists; a second one (0x1D 02) has no clocks.
-                worldCities = true, worldCitiesCount = 1, dstCount = 1,
+                // A home city change sticks only when both slots' 0x1E / 0x1F are written (slot 1 as read), 2026-12-17.
+                worldCities = true, worldCitiesCount = 2, dstCount = 1,
                 // 0x28 byte 1 is the watch's temperature in °C (signed); module 3506 fills it (its update gate needs 15 °C or more).
                 hasTemperature = true,
                 // The 0x13 basic settings frame is 12 bytes long: there is no byte 12, so no button-vibration bit.

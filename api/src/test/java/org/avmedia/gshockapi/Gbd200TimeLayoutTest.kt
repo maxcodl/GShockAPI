@@ -15,9 +15,18 @@ class Gbd200TimeLayoutTest {
     fun gbd200HasOneDstWatchStateFrameAndFiveAlarmSlots() {
         val info = WatchInfo.infoFor("CASIO GBD-200")
         assertEquals(1, info.dstCount)
-        assertEquals(1, info.worldCitiesCount)
-        // The watch's alarm mode shows 4 alarms: 0x15 holds alarm 1, 0x16 the others.
+        // Both slots' 0x1E / 0x1F are written: a home city change stuck only so (GBD-200, 2026-12-17).
+        assertEquals(2, info.worldCitiesCount)
+        // 4 alarms on the watch: 0x15 = alarm 1, 0x16 = alarms 2..4 + one unused slot.
         assertEquals(4, info.alarmCount)
+    }
+
+    @Test
+    fun homeCityChangeWritesBackLocationAnd2f45AsRead() {
+        // Order that changed DELHI to KOLKATA: 1D, 1E 00, 1E 01, 24 00, 24 01, 1F 00, 1F 01, 2F, 45, 09.
+        val toHex = { l: List<ByteArray> -> l.map { it.joinToString(" ") { b -> "%02X".format(b) } } }
+        assertEquals(listOf("24 00", "24 01"), toHex(org.avmedia.gshockapi.io.TimeIOFunctional.GBD200_AFTER_DST_SETTINGS))
+        assertEquals(listOf("2F", "45"), toHex(org.avmedia.gshockapi.io.TimeIOFunctional.GBD200_AFTER_CITY_NAMES))
     }
 
     @Test

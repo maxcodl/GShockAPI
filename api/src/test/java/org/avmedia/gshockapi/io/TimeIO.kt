@@ -7,6 +7,9 @@ import org.avmedia.gshockapi.ble.Connection
 import org.avmedia.gshockapi.ble.GetSetMode
 import org.avmedia.gshockapi.casio.CasioConstants
 import org.avmedia.gshockapi.casio.CasioTimeZoneHelper
+import org.avmedia.gshockapi.casio.HomeCity
+import org.avmedia.gshockapi.casio.HomeCityTable
+import org.avmedia.gshockapi.casio.TimeManagerSession
 import org.avmedia.gshockapi.utils.Utils
 import org.json.JSONObject
 import timber.log.Timber
@@ -74,6 +77,12 @@ If the timezone has no DST, we set the flag to 0
  */
 @RequiresApi(Build.VERSION_CODES.O)
 object TimeIOFunctional {
+    /** GBD-200 time update: location frames (0x24 slot 0, slot 1) written back between the 0x1E and 0x1F writes. */
+    val GBD200_AFTER_DST_SETTINGS: List<ByteArray> = listOf(byteArrayOf(0x24, 0x00), byteArrayOf(0x24, 0x01))
+
+    /** GBD-200 time update: 0x2F and 0x45 written back after the 0x1F writes, before the 0x09 time. */
+    val GBD200_AFTER_CITY_NAMES: List<ByteArray> = listOf(byteArrayOf(0x2F), byteArrayOf(0x45))
+
     enum class DtsMask(val mask: Int) {
         OFF(0b00),
         ON(0b01),
@@ -92,6 +101,10 @@ object TimeIOFunctional {
     fun calculateDSTValue(casioTimezone: CasioTimeZoneHelper.CasioTimeZone): Int =
         (if (casioTimezone.isInDST()) DtsMask.ON.ordinal else DtsMask.OFF.ordinal) or
             (if (casioTimezone.hasRules()) DtsMask.AUTO.ordinal else 0)
+
+    /** Home clock DST state with "auto" always set: the watch follows the city's DST rule itself. */
+    fun calculateAutoDSTValue(casioTimezone: CasioTimeZoneHelper.CasioTimeZone): Int =
+        (if (casioTimezone.isInDST()) DtsMask.ON.mask else DtsMask.OFF.mask) or DtsMask.AUTO.mask
 
     /**
      * Pure calculator: Computes DST duration in milliseconds for timezone.
@@ -134,7 +147,7 @@ object TimeIOFunctional {
     fun prepareCurrentTime(date: LocalDateTime): ByteArray {
         val arr = ByteArray(10)
         val year = date.year
-        val weekdayZeroBased = (date.dayOfWeek.value + 6) % 7 // Monday=0..Sunday=6, matches Python datetime.weekday()
+        val weekday = date.dayOfWeek.value // ISO: Monday=1..Sunday=7
 
         arr[0] = (year ushr 0 and 0xff).toByte()
         arr[1] = (year ushr 8 and 0xff).toByte()
@@ -143,7 +156,7 @@ object TimeIOFunctional {
         arr[4] = date.hour.toByte()
         arr[5] = date.minute.toByte()
         arr[6] = date.second.toByte()
-        arr[7] = weekdayZeroBased.toByte()
+        arr[7] = weekday.toByte()
         arr[8] = ((date.nano.toLong() * 256) / 1_000_000_000).toByte()
         arr[9] = 1 // or 0?
         return arr
@@ -189,22 +202,44 @@ object TimeIO {
      */
     fun getCasioTimezone(): CasioTimeZoneHelper.CasioTimeZone = state.casioTimezone
 
+    /**
+     * Sends DST, home city and time. On Move-family watches a phone-started update ([inExchange] false) first runs the
+     * `0x39` exchange ([TimeManagerSession]); the watch ignores a home city written outside it. [inExchange] true: the
+     * watch already asked for the update (connection setup), so the frames go out directly.
+     * Throws when the watch does not allow the update.
+     */
     suspend fun set(
         timeMs: Long? = null,
         offset: Long? = null,
+        inExchange: Boolean = false,
     ) {
-        initializeForSettingTime()
-        val timeToSet = timeMs ?: (Clock.systemDefaultZone().millis() + (offset ?: 0L))
-
-        Connection.sendMessage(
-            "{action: \"SET_TIME\", value: $timeToSet}",
-        )
+        val write: suspend () -> Unit = {
+            initializeForSettingTime()
+            val timeToSet = timeMs ?: (Clock.systemDefaultZone().millis() + (offset ?: 0L))
+            Connection.sendMessage(
+                "{action: \"SET_TIME\", value: $timeToSet}",
+            )
+        }
+        if (inExchange || !WatchInfo.isMoveFamily(WatchInfo.name)) return write()
+        check(TimeManagerSession.run(update = write)) { "The watch did not allow the time update." }
     }
+
+    /** Home city number sent for the phone's time zone on Move-family watches; null for other models or unknown zones. */
+    fun homeCityNoForSync(): Int? = moveHomeCity()?.cityNo
 
     private suspend fun getDSTWatchState(dstState: IO.DstState): String = DstWatchStateIO.request(dstState)
 
+    /** Move-family watches take the home city as a city number + DST data; null for other models or unknown zones. */
+    private fun moveHomeCity(): HomeCity? =
+        if (WatchInfo.isMoveFamily(WatchInfo.name)) HomeCityTable.find(state.timeZone) else null
+
     private suspend fun getDSTWatchStateWithTZ(dstState: IO.DstState): String {
         val origDTS = getDSTWatchState(dstState)
+        val homeCity = moveHomeCity()
+        if (homeCity != null) {
+            val dstValue = TimeIOFunctional.calculateAutoDSTValue(state.casioTimezone)
+            return DstWatchStateIOFunctional.setHomeCity(origDTS, dstValue, homeCity.cityNo)
+        }
         val dstValue = TimeIOFunctional.calculateDSTValue(state.casioTimezone)
         return DstWatchStateIO.setDST(origDTS, dstValue)
     }
@@ -213,13 +248,17 @@ object TimeIO {
 
     private suspend fun getDSTForWorldCitiesWithTZ(cityNum: Int): String {
         val origDSTForCity = getDSTForWorldCities(cityNum)
+        val homeCity = moveHomeCity()
+        if (homeCity != null) {
+            return DstForWorldCitiesIOFunctional.setHomeCity(origDSTForCity, state.casioTimezone.offset, homeCity)
+        }
         return DstForWorldCitiesIO.setDST(origDSTForCity, state.casioTimezone)
     }
 
     private suspend fun getWorldCities(cityNum: Int): String = WorldCitiesIO.request(cityNum)
 
     private suspend fun getWorldCitiesWithTZ(cityNum: Int): String {
-        val newCity = WorldCitiesIO.parseCity(state.timeZone)
+        val newCity = moveHomeCity()?.name ?: WorldCitiesIO.parseCity(state.timeZone)
         val encoded = WorldCitiesIO.encodeAndPad(newCity!!, cityNum)
         IO.removeFromCache(encoded)
         return encoded
@@ -230,12 +269,28 @@ object TimeIO {
      */
     private suspend fun initializeForSettingTime() {
         // No 21 00 01 / 21 01 01 wrap (Skuare's CLOCKS_UPDATE_SESSION): the GBD-200 rejects 21 01 01 (GATT 129), tried 2026-12-14.
+        val gbd200 = WatchInfo.model == WatchInfo.WatchModel.GBD_200
         writeDST()
         writeDSTForWorldCities()
+        if (gbd200) writeBackAsRead(TimeIOFunctional.GBD200_AFTER_DST_SETTINGS)
         if (WatchInfo.hasWorldCities) {
             writeWorldCities()
         } else if (WatchInfo.hasHomeTime) {
             writeHomeTimes()
+        }
+        if (gbd200) writeBackAsRead(TimeIOFunctional.GBD200_AFTER_CITY_NAMES)
+    }
+
+    /**
+     * Reads each request's frame and writes it back unchanged. On a GBD-200 a home city change stuck only with the location
+     * frames (0x24 slot 0 and 1) between the 0x1E and 0x1F writes and 0x2F / 0x45 after them; the bytes are passed on, not decoded.
+     */
+    private suspend fun writeBackAsRead(requests: List<ByteArray>) {
+        for (request in requests) {
+            val frame =
+                RawSettingIO.read(request) { it.size > 1 && (request.size < 2 || it[1] == request[1]) }.frame
+                    ?: error("read %02X failed".format(request[0].toInt() and 0xFF))
+            RawSettingIO.write(frame.map { it.toInt() and 0xFF }.toIntArray())
         }
     }
 
