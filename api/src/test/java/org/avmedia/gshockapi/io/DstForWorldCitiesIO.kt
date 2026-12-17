@@ -5,6 +5,7 @@ import android.os.Build
 import androidx.annotation.RequiresApi
 import kotlinx.coroutines.CompletableDeferred
 import org.avmedia.gshockapi.casio.CasioTimeZoneHelper
+import org.avmedia.gshockapi.casio.HomeCity
 import org.avmedia.gshockapi.utils.Utils
 
 // ============================================================================
@@ -44,6 +45,27 @@ object DstForWorldCitiesIOFunctional {
                 Utils.byteArrayOfIntArray(intArray.toIntArray())
                     .let(Utils::fromByteArrayToHexStrWithSpaces)
             }
+            ?: dst
+
+    /**
+     * Writes a home city into a 7-byte 0x1E frame: city number (indices 2-3, little-endian),
+     * standard offset in 15-minute steps (4), DST shift in 15-minute steps (5), DST rule (6).
+     */
+    fun setHomeCity(
+        dst: String,
+        offset: Int,
+        city: HomeCity,
+    ): String =
+        Utils.toIntArray(dst)
+            .takeIf { it.size == 7 }
+            ?.apply {
+                this[2] = city.cityNo and 0xff
+                this[3] = (city.cityNo ushr 8) and 0xff
+                this[4] = offset and 0xff
+                this[5] = city.dstDiff
+                this[6] = city.dstRule
+            }
+            ?.let { Utils.fromByteArrayToHexStrWithSpaces(Utils.byteArrayOfIntArray(it.toIntArray())) }
             ?: dst
 }
 

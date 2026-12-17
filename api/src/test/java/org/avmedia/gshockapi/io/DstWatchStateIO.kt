@@ -35,6 +35,22 @@ object DstWatchStateIOFunctional {
         val newValue = Utils.byteArrayOfIntArray(intArray.toIntArray())
         return Utils.fromByteArrayToHexStrWithSpaces(newValue)
     }
+
+    /**
+     * Sets the home clock's DST state (index 3) and its city number (indices 5-6, little-endian).
+     * Every other byte, including the world clock's DST state and city, is kept as read.
+     */
+    fun setHomeCity(
+        dstState: String,
+        dst: Int,
+        cityNo: Int,
+    ): String {
+        val intArray = Utils.toIntArray(dstState)
+        intArray[3] = dst
+        intArray[5] = cityNo and 0xff
+        intArray[6] = (cityNo ushr 8) and 0xff
+        return Utils.fromByteArrayToHexStrWithSpaces(Utils.byteArrayOfIntArray(intArray.toIntArray()))
+    }
 }
 
 object DstWatchStateIO {
