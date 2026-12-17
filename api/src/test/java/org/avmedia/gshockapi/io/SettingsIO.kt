@@ -486,6 +486,7 @@ object SettingsIO {
                     }.onFailure { error ->
                         Timber.e(error, "Failed to set DW-H5600 settings")
                     }
+                    CachedIO.remove("GET_SETTINGS")
                 }
             }
             return
@@ -501,6 +502,7 @@ object SettingsIO {
                         val packet = IntArray(frame.size) { frame[it].toInt() and 0xFF }
                         Utils.byteArrayOfIntArray(SettingsIOFunctional.applyTo(packet, fields))
                     }
+                CachedIO.remove("GET_SETTINGS")
                 Timber.i("Basic settings (0x13) write: $result")
             }
             return
