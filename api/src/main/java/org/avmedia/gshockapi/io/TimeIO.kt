@@ -213,12 +213,15 @@ object TimeIO {
         offset: Long? = null,
         inExchange: Boolean = false,
     ) {
+        // Marked as an exchange: a LifeLog or step transfer started between its reads makes the next read fail.
         val write: suspend () -> Unit = {
-            initializeForSettingTime()
-            val timeToSet = timeMs ?: (Clock.systemDefaultZone().millis() + (offset ?: 0L))
-            Connection.sendMessage(
-                "{action: \"SET_TIME\", value: $timeToSet}",
-            )
+            WatchExchange.settingsExchange {
+                initializeForSettingTime()
+                val timeToSet = timeMs ?: (Clock.systemDefaultZone().millis() + (offset ?: 0L))
+                Connection.sendMessage(
+                    "{action: \"SET_TIME\", value: $timeToSet}",
+                )
+            }
         }
         if (inExchange || !WatchInfo.isMoveFamily(WatchInfo.name)) return write()
         check(TimeManagerSession.run(update = write)) { "The watch did not allow the time update." }
