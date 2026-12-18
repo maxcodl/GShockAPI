@@ -8,8 +8,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.avmedia.gshockapi.EventAction
 import org.avmedia.gshockapi.ProgressEvents
 import org.avmedia.gshockapi.ble.Connection
@@ -88,11 +87,15 @@ object WaitForConnectionIO {
         // If already connecting, just fall through and wait for the event
 
         try {
-            return withTimeout(CONNECTION_TIMEOUT_MS) { deferred.await() }
-        } catch (timeout: TimeoutCancellationException) {
+            withTimeoutOrNull(CONNECTION_TIMEOUT_MS) { deferred.await() }?.let { return it }
+            // The link came up near the end of the wait and its setup is still running: let the setup finish.
+            if (Connection.isConnected()) {
+                Timber.i("Wait for the watch ended while its link is being set up: waiting up to $SETUP_GRACE_MS ms more")
+                withTimeoutOrNull(SETUP_GRACE_MS) { deferred.await() }?.let { return it }
+            }
             Timber.e("Timed out waiting for GATT connection setup")
             Connection.breakWait()
-            throw IllegalStateException("Timed out waiting for watch connection", timeout)
+            throw IllegalStateException("Timed out waiting for watch connection")
         } finally {
             synchronized(this) {
                 if (state.deferredResult === deferred) {
@@ -142,4 +145,7 @@ object WaitForConnectionIO {
 
     // Covers Nordic BleManager's 30 s direct-connect phase plus a full 20-30 s passive autoConnect advert cycle.
     private const val CONNECTION_TIMEOUT_MS = 75_000L
+
+    /** Extra wait when the link is up but its setup (services, MTU, notifications) has not finished at the timeout. */
+    private const val SETUP_GRACE_MS = 20_000L
 }
