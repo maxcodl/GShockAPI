@@ -73,8 +73,20 @@ object MoveActivityLogIO {
      * the answer is length + 2 bytes and may span several notifications.
      * Verified against a GBD-200 whose display showed 571 steps. Returns unavailable() on a timeout.
      */
+    /** The last step answer and when it came; callers queued behind one read get it instead of a second transfer. */
+    @Volatile private var lastSteps: Pair<Long, org.avmedia.gshockapi.model.StepCounterData>? = null
+
+    /** How long a step answer is handed to further callers (the watch drops the hours it sent, and refused a second start). */
+    private const val STEP_REUSE_MS = 15_000L
+
     suspend fun requestStepCount(): org.avmedia.gshockapi.model.StepCounterData =
         transferMutex.withLock {
+            lastSteps?.let { (at, steps) -> if (System.currentTimeMillis() - at < STEP_REUSE_MS) return@withLock steps }
+            readStepCount().also { if (it.currentDaySteps != null) lastSteps = System.currentTimeMillis() to it }
+        }
+
+    private suspend fun readStepCount(): org.avmedia.gshockapi.model.StepCounterData =
+        run {
             WatchExchange.awaitNoSettingsExchange()
             WatchExchange.awaitSettledAfterTransfer()
             WatchExchange.mutex.withLock {
